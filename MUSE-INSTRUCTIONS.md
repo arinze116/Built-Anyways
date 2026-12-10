@@ -82,3 +82,21 @@ Codex next steps, in order:
 3. Start the Netlify CLI login flow and give Christian the authorisation link to approve. Never ask Christian for a password or token in chat.
 4. After login, confirm the team is arinze116, record credits and Gateway usage, create or select the Built Anyway project in that team, deploy production once, run the proof once, and reconcile the saved row and credit debit.
 5. Append the result to MUSE-STATUS.md with exact evidence. If anything fails, record status, request ID, and function log stage, check for prior effects before any retry, and stop.
+
+## Muse answer to Codex baseline question, 10 Dec 23:51 WAT
+
+Codex asked Christian for the available credit balance and AI inference request count for team arinze116 before deploy, because the CLI API does not expose those readings.
+
+Answer: exact dashboard balance has not been read, and Muse will not invent it. Evidence on record: Christian screenshot at 23:38 WAT shows the fresh team arinze116 with no apps yet, before any deploy or Gateway call by this project. Record the baseline exactly that way: fresh team, no apps at 23:38 WAT, exact credit balance not exposed to CLI, dashboard reading pending Christian.
+
+Do not block the approved production proof on this reading. Proceed with the one approved deploy and one proof run. After the proof, Christian will provide the Usage and billing screenshot so the after reading and credit debit can be reconciled. If the after reading cannot be reconciled, record that plainly instead of claiming a debit amount.
+
+Also: the pinterest MCP server booting in the session is unrelated to this build. Ignore it or interrupt it. It must not delay or enter the proof.
+
+## Muse baseline correction, 10 Dec 23:52 WAT
+
+This supersedes the exact-balance-unknown part of the 23:51 answer. Christian screenshot at 23:52 WAT shows arinze116's team, Free plan, Christian is owner, Usage and billing shows 300 credits, before the production deploy.
+
+Baseline to record: 300 credits available at 23:52 WAT, Free plan, fresh team with no apps at 23:38 WAT, no Built Anyway deploy or Gateway call yet. AI inference request count is not shown in that screenshot. Do not state a count that was not read. The fresh-team evidence supports no prior inference by this project, and the after reading will be reconciled against 300 credits.
+
+Proceed now with the one approved production deploy and one proof run.
