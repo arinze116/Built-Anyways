@@ -1,0 +1,16 @@
+{
+  "name": "built-anyway",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:postgres": "node --test test/postgres.integration.mjs",
+    "proof": "node scripts/check-core-proof.mjs"
+  },
+  "dependencies": {
+    "@netlify/database": "2.0.4"
+  }
+}

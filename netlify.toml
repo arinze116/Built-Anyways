@@ -1,0 +1,3 @@
+[build]
+  publish = "proof-site"
+  functions = "netlify/functions"

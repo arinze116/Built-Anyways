@@ -1,0 +1,235 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { runAutopsy } from '../src/autopsy.mjs';
+
+const entries = [{
+  event_name: 'Patch Night',
+  month: 'March',
+  build: 'A route planner',
+  days_spent: 1.5,
+  money_spent: { currency: 'USD', amount: 3 },
+  result: 'Built, did not submit',
+  prize_won: { currency: 'USD', amount: 0 },
+  still_live: false,
+  hardest_lesson: 'Test the export first',
+}];
+const totals = { entries: 1, total_days: 1.5 };
+const env = {
+  NETLIFY_AI_GATEWAY_KEY: 'fixture-secret-not-a-provider-key',
+  NETLIFY_AI_GATEWAY_URL: 'https://gateway.example.test',
+  OPENAI_BASE_URL: 'https://gateway.example.test/v1/',
+};
+
+function sampleReport() {
+  const body = 'Patch Night gave you a route planner and a useful reminder about the end of a build. The idea was small enough to explain clearly. The part that needed more attention was the export path, which you named in your lesson. Put that path at the beginning of the next prototype. It will be easier to decide what to keep once someone else can try the work.';
+  return {
+    verdict_stamp: 'Keep the useful part',
+    verdict_line: 'The route planner has more to teach you.',
+    chapters: [
+      { title: 'Starting point', body },
+      { title: 'What caught', body },
+      { title: 'What is left', body },
+    ],
+    patterns: [
+      {
+        title: 'Build before polish',
+        finding: 'The experiment yielded a route planner.',
+        evidence: ['Patch Night: Build: A route planner'],
+        cost: 'The prototype claimed time that could have gone into the export.',
+      },
+      {
+        title: 'Test the ending',
+        finding: 'The export path needs to be exercised early.',
+        evidence: ['Patch Night: Hardest lesson: Test the export first'],
+        cost: 'The export still needs a test you can repeat.',
+      },
+    ],
+    salvage: [{
+      event_name: 'Patch Night',
+      call: 'Kill it kindly',
+      reason: 'The export lesson is worth keeping.',
+      next_action: 'Write down the first export test (20 minutes)',
+      keep_this: 'The export lesson',
+    }],
+    proof_bullets: [
+      'I built a route planner.',
+      'I identified the export as the first path to test.',
+      'I can explain the smallest useful part of the route planner.',
+      'I can show what the route planner attempted.',
+      'I recorded the export lesson for the next build.',
+    ],
+    one_rule: 'I test the export before I polish the demo.',
+    share_post: 'Patch Night gave me a route planner\u2014and a lesson I can use again.',
+  };
+}
+
+function completion(content, overrides = {}) {
+  return Response.json({
+    model: 'gpt-4.1-mini-2025-04-14',
+    usage: { prompt_tokens: 70, completion_tokens: 42, total_tokens: 112 },
+    choices: [{ finish_reason: 'stop', message: { content } }],
+    ...overrides,
+  });
+}
+
+test('R-GATEWAY-IDENTITY sends a strict report request through Netlify and returns sanitized metadata', async () => {
+  let calls = 0;
+  const fetchImpl = async (url, options) => {
+    calls += 1;
+    assert.equal(String(url), 'https://gateway.example.test/v1/chat/completions');
+    assert.equal(options.headers.Authorization, `Bearer ${env.NETLIFY_AI_GATEWAY_KEY}`);
+    assert.equal(options.redirect, 'error');
+    const body = JSON.parse(options.body);
+    assert.equal(body.model, 'gpt-4.1-mini');
+    assert.equal(body.response_format.type, 'json_schema');
+    assert.equal(body.response_format.json_schema.strict, true);
+    assert.ok(body.max_completion_tokens > 0 && body.max_completion_tokens <= 4000);
+    const facts = JSON.parse(body.messages.at(-1).content);
+    assert.deepEqual(facts.totals, totals);
+    assert.deepEqual(facts.entries, entries);
+    return completion(JSON.stringify(sampleReport()));
+  };
+  const result = await runAutopsy({ entries, totals }, { env, fetchImpl });
+  assert.equal(calls, 1);
+  assert.equal(result.report.verdict_stamp, 'Keep the useful part');
+  assert.doesNotMatch(JSON.stringify(result), /\u2014|fixture-secret/);
+  assert.deepEqual(result.gateway, {
+    hostname: 'gateway.example.test',
+    model: 'gpt-4.1-mini-2025-04-14',
+    apiPath: '/v1/chat/completions',
+    attempts: 1,
+    usage: { inputTokens: 70, outputTokens: 42, totalTokens: 112 },
+  });
+});
+
+test('R-GATEWAY-IDENTITY stops before fetching if the configured provider is outside the injected gateway origin', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return completion(JSON.stringify(sampleReport()));
+  };
+  const outsideGateway = { ...env, OPENAI_BASE_URL: 'https://api.openai.com/v1' };
+  const error = await runAutopsy({ entries, totals }, { env: outsideGateway, fetchImpl }).catch((failure) => failure);
+  assert.equal(calls, 0, 'a mismatched provider must receive zero requests');
+  assert.equal(error.code, 'gateway_config');
+});
+
+test('R-GATEWAY-SCHEMA drops a finding when none of its citations match a source fact', async () => {
+  const report = sampleReport();
+  report.patterns.push({
+    ...report.patterns[0],
+    title: 'Fabricated customer',
+    evidence: ['Patch Night: What it gave you: A client'],
+  });
+  const result = await runAutopsy({ entries, totals }, {
+    env,
+    fetchImpl: async () => completion(JSON.stringify(report)),
+  });
+  assert.deepEqual(result.report.patterns.map(({ title }) => title), ['Build before polish', 'Test the ending']);
+  assert.equal(result.gateway.attempts, 1);
+});
+
+test('R-GATEWAY-SCHEMA preserves per-entry salvage when two entries have the same name', async () => {
+  const repeatedEvent = { ...entries[0], month: 'July', build: 'A socket monitor' };
+  const report = sampleReport();
+  report.salvage.push({
+    event_name: 'Patch Night',
+    call: 'Archive with pride',
+    reason: 'The socket monitor is useful for reference.',
+    next_action: 'Document a local setup (40 minutes)',
+    keep_this: '',
+  });
+  const input = { entries: [...entries, repeatedEvent], totals };
+  const result = await runAutopsy(input, { env, fetchImpl: async () => completion(JSON.stringify(report)) });
+  assert.deepEqual(result.report.salvage.map(({ call }) => call), ['Kill it kindly', 'Archive with pride']);
+  report.salvage.pop();
+  await assert.rejects(
+    runAutopsy(input, { env, fetchImpl: async () => completion(JSON.stringify(report)) }),
+    { code: 'invalid_report' },
+  );
+});
+
+test('R-GATEWAY-SCHEMA rejects invented narrative numbers, unbounded actions and absent keep items', async () => {
+  const broken = [
+    (report) => { report.verdict_line = 'I acquired 800 users.'; },
+    (report) => { report.salvage[0].next_action = 'Write a spec (121 minutes)'; },
+    (report) => { report.salvage[0].keep_this = ''; },
+  ];
+  for (const damage of broken) {
+    const report = sampleReport();
+    damage(report);
+    await assert.rejects(runAutopsy({ entries, totals }, {
+      env,
+      fetchImpl: async () => completion(JSON.stringify(report)),
+    }), { code: 'invalid_report' });
+  }
+});
+
+test('R-GATEWAY-RETRY repairs malformed JSON once without replaying the invalid output as input', async () => {
+  const bodies = [];
+  const fetchImpl = async (_url, options) => {
+    bodies.push(JSON.parse(options.body));
+    const content = bodies.length === 1 ? 'bad response with unique marker' : JSON.stringify(sampleReport());
+    return completion(content);
+  };
+  const result = await runAutopsy({ entries, totals }, { env, fetchImpl });
+  assert.equal(bodies.length, 2);
+  assert.match(bodies[1].messages[0].content, /previous response|repair/i);
+  assert.doesNotMatch(JSON.stringify(bodies[1].messages), /unique marker/);
+  assert.deepEqual(result.gateway.usage, { inputTokens: 140, outputTokens: 84, totalTokens: 224 });
+});
+
+test('R-GATEWAY-RETRY stops after two invalid responses', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return completion('unstructured');
+  };
+  const error = await runAutopsy({ entries, totals }, { env, fetchImpl }).catch((failure) => failure);
+  assert.equal(calls, 2, 'one invalid first attempt permits only one repair call');
+  assert.equal(error.code, 'invalid_report');
+  assert.equal(error.gateway.attempts, 2);
+});
+
+test('R-GATEWAY-RETRY surfaces a rejected provider request without retrying or exposing its body', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return Response.json({ error: 'upstream-canary' }, { status: 401 });
+  };
+  const error = await runAutopsy({ entries, totals }, { env, fetchImpl }).catch((failure) => failure);
+  assert.equal(calls, 1);
+  assert.equal(error.code, 'gateway_rejected');
+  assert.equal(error.providerStatus, 401);
+  assert.doesNotMatch(`${error.message} ${JSON.stringify(error)}`, /upstream-canary/);
+});
+
+test('R-GATEWAY-TIMEOUT aborts a slow request within the configured budget without retrying', async () => {
+  let calls = 0;
+  let aborted = false;
+  const fetchImpl = async (_url, { signal }) => {
+    calls += 1;
+    return new Promise((resolve, reject) => {
+      const fallback = setTimeout(() => resolve(completion(JSON.stringify(sampleReport()))), 100);
+      signal?.addEventListener('abort', () => {
+        aborted = true;
+        clearTimeout(fallback);
+        reject(signal.reason);
+      }, { once: true });
+    });
+  };
+  const error = await runAutopsy({ entries, totals }, { env, fetchImpl, timeoutMs: 10 }).catch((failure) => failure);
+  assert.equal(aborted, true, 'the stalled request must be aborted before it can finish');
+  assert.equal(calls, 1);
+  assert.equal(error.code, 'gateway_unavailable');
+});
+
+test('R-GATEWAY-CAP rejects a provider envelope larger than the response byte budget', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return completion(JSON.stringify(sampleReport()), { ignored: 'x'.repeat(80_000) });
+  };
+  await assert.rejects(runAutopsy({ entries, totals }, { env, fetchImpl }), { code: 'invalid_report' });
+  assert.equal(calls, 2);
+});
