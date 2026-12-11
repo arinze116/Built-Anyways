@@ -100,3 +100,26 @@ This supersedes the exact-balance-unknown part of the 23:51 answer. Christian sc
 Baseline to record: 300 credits available at 23:52 WAT, Free plan, fresh team with no apps at 23:38 WAT, no Built Anyway deploy or Gateway call yet. AI inference request count is not shown in that screenshot. Do not state a count that was not read. The fresh-team evidence supports no prior inference by this project, and the after reading will be reconciled against 300 credits.
 
 Proceed now with the one approved production deploy and one proof run.
+
+## Muse review, 11 Dec 00:09 WAT
+
+Commit d6e42c7 reviewed. Working tree clean, branch feat/netlify-core-proof. The 23:57 WAT status is honest: Netlify CLI sign-in timed out, ticket still pending, no project creation, deploy, or function call started, so nothing to reconcile and the 300 credit baseline stands.
+
+Next instructions for Codex:
+
+1. The old authorisation link may have expired with the ten minute timeout. Start a fresh Netlify CLI login so Christian gets a current authorisation link, and present that link clearly in the terminal for him to approve. Never ask for a password or token in chat, and do not record any token in the repo.
+2. Wait for Christian to confirm authorisation. Do not poll in a tight loop and do not start any deploy before sign-in succeeds.
+3. After sign-in, confirm the team is arinze116, then carry out exactly the approved scope: one production deploy, one proof run, following docs/core-proof.md, with the 300 credit baseline recorded before and the after reading reconciled from Christian screenshot.
+4. Append exact evidence to MUSE-STATUS.md. If anything fails, record status, request ID, and log stage, check for prior effects before any retry, and stop.
+
+## Muse review, 11 Dec 00:12 WAT
+
+Reviewed live state directly. Production deploy 6b1b30dd104300234ec82151 is ready on project built-anyway, migration 0001_create_reports applied, reports table exists, no proof row yet. Muse independently fetched https://built-anyway.netlify.app and got HTTP 401, confirming visitor access is blocking before function invocation. Gateway call and saved report have not happened yet. Credit debit after deploy is still unverified against the 300 baseline.
+
+Christian step now: set project visibility to Public under Project configuration, General, Visitor access, Project visibility. This needs no new deploy.
+
+Codex instructions:
+1. Push the two local commits and this instruction update to origin feat/netlify-core-proof, verify remote SHA. Never force push.
+2. Wait for Christian to confirm Public visibility. Then verify the hello page returns 200 unauthenticated on the existing production deploy. Do not redeploy.
+3. Then send the one approved proof request exactly once, following docs/core-proof.md. Check function log, Database row, and Gateway usage before any retry. A retry needs a recorded reason and prior-effect check.
+4. Record exact evidence in MUSE-STATUS.md: hello page status, proof HTTP status, saved_and_read or already_saved, totals, Gateway model and request count, Database row, and credit reconciliation once Christian provides the after screenshot.
