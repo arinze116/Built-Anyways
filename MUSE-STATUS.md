@@ -165,3 +165,19 @@ Billing reads used `api.netlify.com/api/v1`. The balance request IDs were `86d99
 Stop at the AI Gateway stage and report the failed proof to Christian. The live session ended after the checks with one production deploy and one proof POST recorded.
 
 Scorecard evidence. Engineering has the 27 passing local tests, the ready production deploy, and the failed production invocation with an independent row check. Research has the request IDs, two timed CLI log reads, the alternate Analytics read, and measured billing snapshots. Productivity has the bounded run and the feature branch evidence record. Design, branding, and video had no deliverables in this phase. Memory has the retrieved organisation records and a proposed `orgmem add --type lesson` sourced to this entry and Netlify's billing documentation. Record billing read times when production publication precedes meter updates, and verify request-level inference through the proof response or correlated stages. [Netlify account usage](https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/monitor-usage-for-credit-based-plans/)
+
+## 2026-12-12 16:20 WAT | Diagnostic fix implemented locally, deploy awaits CLI authorisation
+
+Christian lifted the Codex-only boundary ("Continue with the writing of code now") after the Codex models were removed, and Muse executed the approved cycle directly. The one diagnostic production deploy and one proof POST remain unused, pending Netlify CLI authorisation.
+
+| Check | Status | Evidence |
+| --- | --- | --- |
+| Check 2, model in live provider list | Passed | Verified by Muse before this run: `gpt-4.1-mini` appears in Netlify's live Zero Data Retention provider list at `https://api.netlify.com/api/v1/ai-gateway/providers/detailed` among the OpenAI models. No model change needed. This check found no cause. |
+| Check 1, provider env var names | Pending authorisation | Needs authenticated Netlify API access. CLI config on node1 held no token. A `netlify login` ticket was issued and the login process is waiting on node1. Project-level and team-level provider variable names will be listed, names only, once authorised. |
+| Official SDK | Done | `openai` added as a dependency. `src/autopsy.mjs` now calls the official SDK instantiated with no arguments, reading the injected `OPENAI_API_KEY` and `OPENAI_BASE_URL`. Per-request `maxRetries: 0` so an SDK retry cannot double-spend Gateway credits. Config guard still refuses a missing key, a non-HTTPS base, `api.openai.com`, or a base origin that differs from `NETLIFY_AI_GATEWAY_URL` when present. |
+| Safe error evidence in 503 body | Done | Proof and ping 503 responses now include `stage`, safe `code`, `provider_status`, sanitised `provider_code`, `env_present` booleans for the four provider variable names, and gateway metadata. No secrets, no entry content, no provider error body. |
+| Tiny Gateway ping | Done | Token-gated ping mode on the proof route via header `x-built-anyway-ping: 1`, same guard, no Database access. One completion, `max_completion_tokens: 16`, 10-second timeout, returns model, usage, latency and env presence, or safe error evidence. |
+| Tests | Passed | `npm test` 32 of 32. `npm run test:postgres` 2 of 2 against a disposable local PostgreSQL cluster. |
+| Deploy and proof | Pending | Exactly one production deploy, one ping, and one proof POST only if the ping answers, per Christian's 16:06 WAT approval. No deploy or proof sent yet in this cycle. Credits last read 250.888. |
+
+Next: Christian authorises the CLI ticket, then check 1 runs, then the single deploy, ping and proof sequence.

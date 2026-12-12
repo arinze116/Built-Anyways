@@ -1,5 +1,5 @@
 import { getDatabase } from "@netlify/database";
-import { runAutopsy } from "../../src/autopsy.mjs";
+import { pingGateway, runAutopsy } from "../../src/autopsy.mjs";
 import { makeCoreProof } from "../../src/core-proof.mjs";
 
 let database;
@@ -15,6 +15,7 @@ function openDatabase() {
 export default makeCoreProof({
   openDatabase,
   generateReport: runAutopsy,
+  pingGateway: () => pingGateway(),
 });
 
 export const config = {

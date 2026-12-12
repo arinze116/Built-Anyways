@@ -24,7 +24,7 @@ function request(token = credential, method = "POST") {
   });
 }
 
-function harness({ onQuery, beforeReport } = {}) {
+function harness({ onQuery, beforeReport, ping } = {}) {
   let openCount = 0;
   let aiCount = 0;
   let locked = false;
@@ -100,6 +100,7 @@ function harness({ onQuery, beforeReport } = {}) {
       }
       return { report: { verdict_stamp: "KEEP THE GOOD PARTS", totals }, gateway };
     },
+    pingGateway: ping ?? (async () => { throw new Error("ping not expected"); }),
     log: (event) => logs.push(event),
   });
 
@@ -204,7 +205,11 @@ test("R-PROOF-STAGES identifies a Gateway timeout before any write stage", async
   continueReport();
   const response = await handler(request(), production);
   assert.equal(response.status, 503);
-  assert.match((await response.json()).error, /^AI Gateway /);
+  const failure = await response.json();
+  assert.match(failure.error, /^AI Gateway /);
+  assert.equal(failure.stage, "gateway_start");
+  assert.equal(failure.code, "gateway_unavailable");
+  assert.doesNotMatch(JSON.stringify(failure), /Sensitive provider error body/);
   assert.deepEqual(logs.at(-1), {
     event: "core_proof_failed", request_id: requestId, stage: "gateway_start", code: "gateway_unavailable",
   });
@@ -243,4 +248,68 @@ test("an in-flight proof conflicts and a saved proof replays without inference",
   assert.equal(replay.slug, original.slug);
   assert.deepEqual(replay.report, original.report);
   assert.equal(aiCount(), 1);
+});
+
+test("R-PROOF-PING answers a token-gated ping without touching the database", async () => {
+  const { handler, openCount, aiCount, logs } = harness({
+    ping: async () => ({
+      ok: true,
+      latency_ms: 123,
+      env_present: { OPENAI_API_KEY: true, OPENAI_BASE_URL: true },
+      gateway,
+    }),
+  });
+  const pingRequest = new Request("https://example.test/api/core-proof", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${credential}`, "x-built-anyway-ping": "1" },
+  });
+  const response = await handler(pingRequest, production);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.ping, true);
+  assert.equal(data.latency_ms, 123);
+  assert.equal(openCount(), 0);
+  assert.equal(aiCount(), 0);
+  assert.deepEqual(logs.map(({ stage, event }) => stage ?? event), ["gateway_ping", "core_proof_ping_done"]);
+});
+
+test("R-PROOF-PING returns safe Gateway evidence when the ping fails", async () => {
+  const { handler, openCount } = harness({
+    ping: async () => {
+      throw Object.assign(new Error("Sensitive provider error body"), {
+        code: "gateway_rejected",
+        providerStatus: 401,
+        providerCode: "invalid_api_key",
+        envPresent: { OPENAI_API_KEY: true, OPENAI_BASE_URL: true },
+        gateway,
+      });
+    },
+  });
+  const pingRequest = new Request("https://example.test/api/core-proof", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${credential}`, "x-built-anyway-ping": "1" },
+  });
+  const response = await handler(pingRequest, production);
+  assert.equal(response.status, 503);
+  const data = await response.json();
+  assert.equal(data.stage, "gateway_ping");
+  assert.equal(data.code, "gateway_rejected");
+  assert.equal(data.provider_status, 401);
+  assert.equal(data.provider_code, "invalid_api_key");
+  assert.equal(data.env_present.OPENAI_API_KEY, true);
+  assert.equal(data.env_present.NETLIFY_AI_GATEWAY_KEY, false);
+  assert.equal(openCount(), 0);
+  assert.doesNotMatch(JSON.stringify(data), /Sensitive provider error body/);
+});
+
+test("R-PROOF-PING still requires the proof token", async () => {
+  const { handler, openCount } = harness({
+    ping: async () => { throw new Error("ping must not run"); },
+  });
+  const pingRequest = new Request("https://example.test/api/core-proof", {
+    method: "POST",
+    headers: { "x-built-anyway-ping": "1" },
+  });
+  assert.equal((await handler(pingRequest, production)).status, 404);
+  assert.equal(openCount(), 0);
 });

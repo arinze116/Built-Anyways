@@ -49,11 +49,19 @@ function errorEvidence(error) {
       && { code }),
     ...(code === "invalid_report" && typeof issue === "string" && /^[a-z_]{1,40}$/.test(issue) && { issue }),
     ...(Number.isInteger(status) && status >= 400 && status <= 599 && { provider_status: status }),
+    ...(typeof error?.providerCode === "string" && /^[a-z0-9_.-]{1,64}$/i.test(error.providerCode)
+      && { provider_code: error.providerCode }),
+    ...(error?.envPresent && typeof error.envPresent === "object" && {
+      env_present: Object.fromEntries(
+        ["OPENAI_API_KEY", "OPENAI_BASE_URL", "NETLIFY_AI_GATEWAY_KEY", "NETLIFY_AI_GATEWAY_URL"]
+          .map((name) => [name, error.envPresent[name] === true]),
+      ),
+    }),
     ...(error?.gateway && { gateway: error.gateway }),
   };
 }
 
-export function makeCoreProof({ openDatabase, generateReport, env = process.env, log = console.info }) {
+export function makeCoreProof({ openDatabase, generateReport, pingGateway, env = process.env, log = console.info }) {
   return async function coreProof(request, context) {
     if (request.method !== "POST") {
       return json({ error: "Use POST for the proof." }, 405, { Allow: "POST" });
@@ -74,6 +82,22 @@ export function makeCoreProof({ openDatabase, generateReport, env = process.env,
     if (!slug) return denyProof("token_mismatch");
     if (context?.deploy?.context !== "production") return denyProof("wrong_context");
     if (context.deploy.published !== true) return denyProof("not_published");
+
+    if (request.headers.get("x-built-anyway-ping") === "1") {
+      log({ event: "core_proof_stage", request_id: requestId, stage: "gateway_ping" });
+      try {
+        const ping = await pingGateway();
+        log({ event: "core_proof_ping_done", request_id: requestId, gateway: ping.gateway, latency_ms: ping.latency_ms });
+        return json({ ping: true, ...ping }, 200);
+      } catch (error) {
+        log({ event: "core_proof_failed", request_id: requestId, stage: "gateway_ping", ...errorEvidence(error) });
+        return json({
+          error: "AI Gateway ping failed. Check the function log before retrying.",
+          stage: "gateway_ping",
+          ...errorEvidence(error),
+        }, 503);
+      }
+    }
 
     const deadline = performance.now() + PROOF_TIMEOUT_MS;
     let stage;
@@ -143,7 +167,11 @@ export function makeCoreProof({ openDatabase, generateReport, env = process.env,
       releaseWithError = !inTransaction;
       log({ event: "core_proof_failed", request_id: requestId, stage, ...errorEvidence(error) });
       const service = stage === "gateway_start" ? "AI Gateway" : "Netlify Database";
-      return json({ error: `${service} could not finish the proof. Check the function log before retrying.` }, 503);
+      return json({
+        error: `${service} could not finish the proof. Check the function log before retrying.`,
+        stage,
+        ...errorEvidence(error),
+      }, 503);
     } finally {
       if (inTransaction) {
         try {

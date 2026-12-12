@@ -1,3 +1,5 @@
+import OpenAI from 'openai';
+
 const MODEL = 'gpt-4.1-mini';
 const MODEL_SNAPSHOT = 'gpt-4.1-mini-2025-04-14';
 const API_PATH = '/v1/chat/completions';
@@ -61,25 +63,64 @@ export class AutopsyError extends Error {
 
 class InvalidOutput extends Error {}
 
+const PROVIDER_ENV_NAMES = [
+  'OPENAI_API_KEY',
+  'OPENAI_BASE_URL',
+  'NETLIFY_AI_GATEWAY_KEY',
+  'NETLIFY_AI_GATEWAY_URL',
+];
+
+function envPresence(env) {
+  return Object.fromEntries(PROVIDER_ENV_NAMES.map((name) => [
+    name,
+    typeof env[name] === 'string' && env[name].length > 0,
+  ]));
+}
+
 function gatewayConfig(env) {
-  let gateway;
   let endpoint;
   try {
-    gateway = new URL(env.NETLIFY_AI_GATEWAY_URL);
     endpoint = new URL(env.OPENAI_BASE_URL);
   } catch {
-    throw new AutopsyError('gateway_config');
+    throw new AutopsyError('gateway_config', { envPresent: envPresence(env) });
   }
-
-  const validUrl = (url) => url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash;
-  const key = env.NETLIFY_AI_GATEWAY_KEY;
-  if (!key || !/^[!-~]+$/.test(key) || !validUrl(gateway) || !validUrl(endpoint)
-    || gateway.origin !== endpoint.origin || endpoint.hostname.replace(/\.$/u, '') === 'api.openai.com') {
-    throw new AutopsyError('gateway_config');
+  const key = env.OPENAI_API_KEY;
+  let gatewayOriginMatches = true;
+  if (env.NETLIFY_AI_GATEWAY_URL) {
+    try {
+      gatewayOriginMatches = new URL(env.NETLIFY_AI_GATEWAY_URL).origin === endpoint.origin;
+    } catch {
+      gatewayOriginMatches = false;
+    }
   }
+  if (!key || !/^[!-~]+$/.test(key)
+    || endpoint.protocol !== 'https:' || endpoint.username || endpoint.password
+    || endpoint.search || endpoint.hash
+    || endpoint.hostname.replace(/\.$/u, '') === 'api.openai.com'
+    || !gatewayOriginMatches) {
+    throw new AutopsyError('gateway_config', { envPresent: envPresence(env) });
+  }
+  return { hostname: endpoint.hostname };
+}
 
-  endpoint.pathname = endpoint.pathname.replace(/\/+$/, '').replace(/\/v1$/, '') + API_PATH;
-  return { endpoint, key };
+function mapGatewayError(error, gateway, signal) {
+  const status = error?.status;
+  if (Number.isInteger(status) && status >= 400 && status <= 599) {
+    return new AutopsyError('gateway_rejected', {
+      gateway,
+      providerStatus: status,
+      ...(typeof error.code === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(error.code)
+        && { providerCode: error.code }),
+    });
+  }
+  return new AutopsyError('gateway_unavailable', { gateway });
+}
+
+async function createCompletion(client, params, signal) {
+  // Official SDK, instantiated with no arguments in production so it reads
+  // the Netlify-injected OPENAI_API_KEY and OPENAI_BASE_URL itself.
+  // maxRetries 0: a retry could double-spend Gateway credits.
+  return client.chat.completions.create(params, { signal, maxRetries: 0 });
 }
 
 function moneyEvidence(money) {
@@ -178,23 +219,6 @@ function parseReport(content, entries, evidence) {
   return report;
 }
 
-async function readCompletion(body) {
-  if (!body) throw new InvalidOutput('missing_completion');
-  let bytes = 0;
-  let content = '';
-  const decoder = new TextDecoder();
-  for await (const chunk of body) {
-    bytes += chunk.byteLength;
-    if (bytes > MAX_RESPONSE_BYTES) throw new InvalidOutput('completion_size');
-    content += decoder.decode(chunk, { stream: true });
-  }
-  try {
-    return JSON.parse(content + decoder.decode());
-  } catch {
-    throw new InvalidOutput('completion_json');
-  }
-}
-
 function mergeUsage(prior, usage) {
   if (prior === null) return null;
   const keys = { inputTokens: 'prompt_tokens', outputTokens: 'completion_tokens', totalTokens: 'total_tokens' };
@@ -208,17 +232,48 @@ function mergeUsage(prior, usage) {
   return combined;
 }
 
+export async function pingGateway({ client, env = process.env, timeoutMs = 10_000 } = {}) {
+  const { hostname } = gatewayConfig(env);
+  const gateway = { hostname, model: MODEL, apiPath: API_PATH, attempts: 1, usage: null };
+  const signal = AbortSignal.timeout(Math.min(timeoutMs, 10_000));
+  const started = performance.now();
+  let completion;
+  try {
+    completion = await createCompletion(client ?? new OpenAI(), {
+      model: MODEL,
+      max_completion_tokens: 16,
+      store: false,
+      messages: [{ role: 'user', content: 'Reply with the single word OK.' }],
+    }, signal);
+  } catch (error) {
+    throw mapGatewayError(error, gateway, signal);
+  }
+  if (typeof completion?.model !== 'string'
+    || (completion.model !== MODEL && completion.model !== MODEL_SNAPSHOT)) {
+    throw new AutopsyError('gateway_rejected', { gateway });
+  }
+  gateway.model = completion.model;
+  gateway.usage = mergeUsage(undefined, completion.usage);
+  return {
+    ok: true,
+    latency_ms: Math.round(performance.now() - started),
+    env_present: envPresence(env),
+    gateway,
+  };
+}
+
 export async function runAutopsy({ entries, totals }, {
-  fetchImpl = fetch,
+  client,
   env = process.env,
   timeoutMs = GATEWAY_TIMEOUT_MS,
 } = {}) {
-  const { endpoint, key } = gatewayConfig(env);
+  const { hostname } = gatewayConfig(env);
   const evidence = evidenceOptions(entries);
   const facts = JSON.stringify({ entries, totals, evidence_options: evidence });
   const maxCompletionTokens = REPORT_COMPLETION_TOKENS + SALVAGE_COMPLETION_TOKENS_PER_ENTRY * entries.length;
   const signal = AbortSignal.timeout(Math.min(timeoutMs, GATEWAY_TIMEOUT_MS));
-  const gateway = { hostname: endpoint.hostname, model: MODEL, apiPath: API_PATH, attempts: 0, usage: null };
+  const gateway = { hostname, model: MODEL, apiPath: API_PATH, attempts: 0, usage: null };
+  const sdk = client ?? new OpenAI();
   let usage;
   let invalidIssue;
 
@@ -226,32 +281,24 @@ export async function runAutopsy({ entries, totals }, {
     if (signal.aborted) throw new AutopsyError('gateway_unavailable', { gateway });
     gateway.attempts = attempt;
     const repair = invalidIssue ? `\nThe previous response failed validation (${invalidIssue}). Return a fresh report that satisfies every instruction and the schema.` : '';
-    let response;
+    let completion;
     try {
-      response = await fetchImpl(endpoint, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        redirect: 'error',
-        signal,
-        body: JSON.stringify({
-          model: MODEL,
-          max_completion_tokens: maxCompletionTokens,
-          store: false,
-          response_format: { type: 'json_schema', json_schema: { name: 'autopsy', strict: true, schema: REPORT_SCHEMA } },
-          messages: [{ role: 'system', content: INSTRUCTIONS + repair }, { role: 'user', content: facts }],
-        }),
-      });
-    } catch {
-      throw new AutopsyError('gateway_unavailable', { gateway });
-    }
-    if (!response.ok) {
-      void response.body?.cancel().catch(() => {});
-      throw new AutopsyError('gateway_rejected', { gateway, providerStatus: response.status });
+      completion = await createCompletion(sdk, {
+        model: MODEL,
+        max_completion_tokens: maxCompletionTokens,
+        store: false,
+        response_format: { type: 'json_schema', json_schema: { name: 'autopsy', strict: true, schema: REPORT_SCHEMA } },
+        messages: [{ role: 'system', content: INSTRUCTIONS + repair }, { role: 'user', content: facts }],
+      }, signal);
+    } catch (error) {
+      throw mapGatewayError(error, gateway, signal);
     }
 
     try {
-      const completion = await readCompletion(response.body);
       signal.throwIfAborted();
+      if (JSON.stringify(completion).length > MAX_RESPONSE_BYTES) {
+        throw new InvalidOutput('completion_size');
+      }
       if (typeof completion?.model !== 'string') throw new InvalidOutput('missing_model');
       if (completion.model !== MODEL && completion.model !== MODEL_SNAPSHOT) {
         throw new AutopsyError('gateway_rejected', { gateway });

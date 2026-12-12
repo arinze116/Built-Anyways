@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runAutopsy } from '../src/autopsy.mjs';
+import { pingGateway, runAutopsy } from '../src/autopsy.mjs';
 import { computeTotals, sampleEntries } from '../src/year.mjs';
 
 const entries = [{
@@ -16,6 +16,7 @@ const entries = [{
 }];
 const totals = { entries: 1, total_days: 1.5 };
 const env = {
+  OPENAI_API_KEY: 'fixture-secret-not-a-provider-key',
   NETLIFY_AI_GATEWAY_KEY: 'fixture-secret-not-a-provider-key',
   NETLIFY_AI_GATEWAY_URL: 'https://gateway.example.test',
   OPENAI_BASE_URL: 'https://gateway.example.test/v1/',
@@ -65,34 +66,34 @@ function sampleReport() {
 }
 
 function completion(content, overrides = {}) {
-  return Response.json({
+  return {
     model: 'gpt-4.1-mini-2025-04-14',
     usage: { prompt_tokens: 70, completion_tokens: 42, total_tokens: 112 },
     choices: [{ finish_reason: 'stop', message: { content } }],
     ...overrides,
-  });
+  };
 }
 
-test('R-GATEWAY-IDENTITY sends a strict report request through Netlify and returns sanitized metadata', async () => {
+function fakeClient(create) {
+  return { chat: { completions: { create } } };
+}
+
+test('R-GATEWAY-IDENTITY sends a strict report request through the SDK and returns sanitized metadata', async () => {
   let calls = 0;
-  const fetchImpl = async (url, options) => {
+  const client = fakeClient(async (params, options) => {
     calls += 1;
-    assert.equal(String(url), 'https://gateway.example.test/v1/chat/completions');
-    assert.equal(options.headers.Authorization, `Bearer ${env.NETLIFY_AI_GATEWAY_KEY}`);
-    assert.equal(options.headers['Content-Type'], 'application/json');
-    assert.equal(options.method, 'POST');
-    assert.equal(options.redirect, 'error');
-    const body = JSON.parse(options.body);
-    assert.equal(body.model, 'gpt-4.1-mini');
-    assert.equal(body.response_format.type, 'json_schema');
-    assert.equal(body.response_format.json_schema.strict, true);
-    assert.ok(body.max_completion_tokens > 0 && body.max_completion_tokens <= 4000);
-    const facts = JSON.parse(body.messages.at(-1).content);
+    assert.equal(options.maxRetries, 0, 'SDK retries could double-spend Gateway credits');
+    assert.ok(options.signal instanceof AbortSignal);
+    assert.equal(params.model, 'gpt-4.1-mini');
+    assert.equal(params.response_format.type, 'json_schema');
+    assert.equal(params.response_format.json_schema.strict, true);
+    assert.ok(params.max_completion_tokens > 0 && params.max_completion_tokens <= 4000);
+    const facts = JSON.parse(params.messages.at(-1).content);
     assert.deepEqual(facts.totals, totals);
     assert.deepEqual(facts.entries, entries);
     return completion(JSON.stringify(sampleReport()));
-  };
-  const result = await runAutopsy({ entries, totals }, { env, fetchImpl });
+  });
+  const result = await runAutopsy({ entries, totals }, { env, client });
   assert.equal(calls, 1);
   assert.equal(result.report.verdict_stamp, 'Keep the useful part');
   assert.doesNotMatch(JSON.stringify(result), /\u2014|fixture-secret/);
@@ -105,30 +106,24 @@ test('R-GATEWAY-IDENTITY sends a strict report request through Netlify and retur
   });
 });
 
-test('R-GATEWAY-IDENTITY matches the REST route with a prefixed base and adds v1 exactly once', async () => {
+test('R-GATEWAY-IDENTITY accepts a prefixed injected base URL on the gateway origin', async () => {
   for (const base of ['https://gateway.example.test/openai', 'https://gateway.example.test/openai/v1/']) {
-    let sent;
-    await runAutopsy({ entries, totals }, {
-      env: { ...env, OPENAI_BASE_URL: base, OPENAI_API_KEY: 'unrelated-test-key' },
-      fetchImpl: async (url, options) => {
-        sent = new Request(url, options);
-        return completion(JSON.stringify(sampleReport()));
-      },
+    const result = await runAutopsy({ entries, totals }, {
+      env: { ...env, OPENAI_BASE_URL: base },
+      client: fakeClient(async () => completion(JSON.stringify(sampleReport()))),
     });
-    assert.equal(sent.url, 'https://gateway.example.test/openai/v1/chat/completions');
-    assert.equal(sent.headers.get('authorization'), `Bearer ${env.NETLIFY_AI_GATEWAY_KEY}`);
-    assert.equal((await sent.json()).response_format.json_schema.strict, true);
+    assert.equal(result.gateway.hostname, 'gateway.example.test');
   }
 });
 
 test('R-GATEWAY-IDENTITY stops before fetching if the configured provider is outside the injected gateway origin', async () => {
   let calls = 0;
-  const fetchImpl = async () => {
+  const client = fakeClient(async () => {
     calls += 1;
     return completion(JSON.stringify(sampleReport()));
-  };
+  });
   const outsideGateway = { ...env, OPENAI_BASE_URL: 'https://api.openai.com/v1' };
-  const error = await runAutopsy({ entries, totals }, { env: outsideGateway, fetchImpl }).catch((failure) => failure);
+  const error = await runAutopsy({ entries, totals }, { env: outsideGateway, client }).catch((failure) => failure);
   assert.equal(calls, 0, 'a mismatched provider must receive zero requests');
   assert.equal(error.code, 'gateway_config');
 });
@@ -142,7 +137,7 @@ test('R-GATEWAY-SCHEMA drops a finding when none of its citations match a source
   });
   const result = await runAutopsy({ entries, totals }, {
     env,
-    fetchImpl: async () => completion(JSON.stringify(report)),
+    client: fakeClient(async () => completion(JSON.stringify(report))),
   });
   assert.deepEqual(result.report.patterns.map(({ title }) => title), ['Build before polish', 'Test the ending']);
   assert.equal(result.gateway.attempts, 1);
@@ -159,11 +154,11 @@ test('R-GATEWAY-SCHEMA preserves per-entry salvage when two entries have the sam
     keep_this: '',
   });
   const input = { entries: [...entries, repeatedEvent], totals };
-  const result = await runAutopsy(input, { env, fetchImpl: async () => completion(JSON.stringify(report)) });
+  const result = await runAutopsy(input, { env, client: fakeClient(async () => completion(JSON.stringify(report))) });
   assert.deepEqual(result.report.salvage.map(({ call }) => call), ['Kill it kindly', 'Archive with pride']);
   report.salvage.pop();
   await assert.rejects(
-    runAutopsy(input, { env, fetchImpl: async () => completion(JSON.stringify(report)) }),
+    runAutopsy(input, { env, client: fakeClient(async () => completion(JSON.stringify(report))) }),
     { code: 'invalid_report' },
   );
 });
@@ -179,19 +174,19 @@ test('R-GATEWAY-SCHEMA rejects invented narrative numbers, unbounded actions and
     damage(report);
     await assert.rejects(runAutopsy({ entries, totals }, {
       env,
-      fetchImpl: async () => completion(JSON.stringify(report)),
+      client: fakeClient(async () => completion(JSON.stringify(report))),
     }), { code: 'invalid_report' });
   }
 });
 
 test('R-GATEWAY-RETRY repairs malformed JSON once without replaying the invalid output as input', async () => {
   const bodies = [];
-  const fetchImpl = async (_url, options) => {
-    bodies.push(JSON.parse(options.body));
+  const client = fakeClient(async (params) => {
+    bodies.push(params);
     const content = bodies.length === 1 ? 'bad response with unique marker' : JSON.stringify(sampleReport());
     return completion(content);
-  };
-  const result = await runAutopsy({ entries, totals }, { env, fetchImpl });
+  });
+  const result = await runAutopsy({ entries, totals }, { env, client });
   assert.equal(bodies.length, 2);
   assert.match(bodies[1].messages[0].content, /previous response|repair/i);
   assert.doesNotMatch(JSON.stringify(bodies[1].messages), /unique marker/);
@@ -200,11 +195,11 @@ test('R-GATEWAY-RETRY repairs malformed JSON once without replaying the invalid 
 
 test('R-GATEWAY-RETRY stops after two invalid responses', async () => {
   let calls = 0;
-  const fetchImpl = async () => {
+  const client = fakeClient(async () => {
     calls += 1;
     return completion('unstructured');
-  };
-  const error = await runAutopsy({ entries, totals }, { env, fetchImpl }).catch((failure) => failure);
+  });
+  const error = await runAutopsy({ entries, totals }, { env, client }).catch((failure) => failure);
   assert.equal(calls, 2, 'one invalid first attempt permits only one repair call');
   assert.equal(error.code, 'invalid_report');
   assert.equal(error.gateway.attempts, 2);
@@ -212,21 +207,22 @@ test('R-GATEWAY-RETRY stops after two invalid responses', async () => {
 
 test('R-GATEWAY-RETRY surfaces a rejected provider request without retrying or exposing its body', async () => {
   let calls = 0;
-  const fetchImpl = async () => {
+  const client = fakeClient(async () => {
     calls += 1;
-    return Response.json({ error: 'upstream-canary' }, { status: 401 });
-  };
-  const error = await runAutopsy({ entries, totals }, { env, fetchImpl }).catch((failure) => failure);
+    throw Object.assign(new Error('upstream-canary'), { status: 401, code: 'invalid_api_key' });
+  });
+  const error = await runAutopsy({ entries, totals }, { env, client }).catch((failure) => failure);
   assert.equal(calls, 1);
   assert.equal(error.code, 'gateway_rejected');
   assert.equal(error.providerStatus, 401);
+  assert.equal(error.providerCode, 'invalid_api_key');
   assert.doesNotMatch(`${error.message} ${JSON.stringify(error)}`, /upstream-canary/);
 });
 
 test('R-GATEWAY-TIMEOUT aborts a slow request within the configured budget without retrying', async () => {
   let calls = 0;
   let aborted = false;
-  const fetchImpl = async (_url, { signal }) => {
+  const client = fakeClient(async (_params, { signal }) => {
     calls += 1;
     return new Promise((resolve, reject) => {
       const fallback = setTimeout(() => resolve(completion(JSON.stringify(sampleReport()))), 100);
@@ -236,29 +232,23 @@ test('R-GATEWAY-TIMEOUT aborts a slow request within the configured budget witho
         reject(signal.reason);
       }, { once: true });
     });
-  };
-  const error = await runAutopsy({ entries, totals }, { env, fetchImpl, timeoutMs: 10 }).catch((failure) => failure);
+  });
+  const error = await runAutopsy({ entries, totals }, { env, client, timeoutMs: 10 }).catch((failure) => failure);
   assert.equal(aborted, true, 'the stalled request must be aborted before it can finish');
   assert.equal(calls, 1);
   assert.equal(error.code, 'gateway_unavailable');
 });
 
-test('R-GATEWAY-TIMEOUT gives validation repair and streamed bodies one twenty-second deadline', async (t) => {
+test('R-GATEWAY-TIMEOUT gives validation repair one shared twenty-second deadline', async (t) => {
   const deadline = new AbortController();
   const timer = t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
   const attemptSignals = [];
-  const fetchImpl = async (_url, { signal }) => {
+  const client = fakeClient(async (_params, { signal }) => {
     attemptSignals.push(signal);
-    if (attemptSignals.length === 1) return completion('malformed report');
-    return new Response(new ReadableStream({
-      start(controller) {
-        signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
-      },
-      pull() { deadline.abort(); },
-    }));
-  };
-  await assert.rejects(runAutopsy({ entries, totals }, { env, fetchImpl }), {
-    code: 'gateway_unavailable',
+    return completion('malformed report');
+  });
+  await assert.rejects(runAutopsy({ entries, totals }, { env, client }), {
+    code: 'invalid_report',
   });
   assert.deepEqual(attemptSignals, [deadline.signal, deadline.signal]);
   assert.deepEqual(timer.mock.calls.map(({ arguments: args }) => args), [[20_000]]);
@@ -266,11 +256,11 @@ test('R-GATEWAY-TIMEOUT gives validation repair and streamed bodies one twenty-s
 
 test('R-GATEWAY-CAP rejects a provider envelope larger than the response byte budget', async () => {
   let calls = 0;
-  const fetchImpl = async () => {
+  const client = fakeClient(async () => {
     calls += 1;
     return completion(JSON.stringify(sampleReport()), { ignored: 'x'.repeat(80_000) });
-  };
-  await assert.rejects(runAutopsy({ entries, totals }, { env, fetchImpl }), { code: 'invalid_report' });
+  });
+  await assert.rejects(runAutopsy({ entries, totals }, { env, client }), { code: 'invalid_report' });
   assert.equal(calls, 2);
 });
 
@@ -300,10 +290,10 @@ test('R-GATEWAY-CAP budgets a complete report for six and twelve salvage rows', 
     let requestedCap;
     const result = await runAutopsy({ entries: proofEntries, totals: computeTotals(proofEntries) }, {
       env,
-      fetchImpl: async (_url, { body }) => {
-        requestedCap = JSON.parse(body).max_completion_tokens;
+      client: fakeClient(async (params) => {
+        requestedCap = params.max_completion_tokens;
         return completion(JSON.stringify(report));
-      },
+      }),
     });
     assert.equal(requestedCap, tokenCap);
     assert.equal(result.report.chapters.length, 3);
@@ -311,4 +301,40 @@ test('R-GATEWAY-CAP budgets a complete report for six and twelve salvage rows', 
     assert.equal(result.report.salvage.length, proofEntries.length);
     assert.equal(result.report.proof_bullets.length, 5);
   }
+});
+
+test('R-GATEWAY-PING sends one tiny completion and reports model, usage and env presence', async () => {
+  let calls = 0;
+  const client = fakeClient(async (params, options) => {
+    calls += 1;
+    assert.equal(params.model, 'gpt-4.1-mini');
+    assert.ok(params.max_completion_tokens <= 16);
+    assert.equal(options.maxRetries, 0);
+    return completion('OK');
+  });
+  const result = await pingGateway({ env, client });
+  assert.equal(calls, 1);
+  assert.equal(result.ok, true);
+  assert.equal(result.gateway.model, 'gpt-4.1-mini-2025-04-14');
+  assert.deepEqual(result.env_present, {
+    OPENAI_API_KEY: true,
+    OPENAI_BASE_URL: true,
+    NETLIFY_AI_GATEWAY_KEY: true,
+    NETLIFY_AI_GATEWAY_URL: true,
+  });
+  assert.doesNotMatch(JSON.stringify(result), /fixture-secret/);
+});
+
+test('R-GATEWAY-PING reports missing injected env names without values', async () => {
+  const error = await pingGateway({
+    env: {},
+    client: fakeClient(async () => { throw new Error('must not be called'); }),
+  }).catch((failure) => failure);
+  assert.equal(error.code, 'gateway_config');
+  assert.deepEqual(error.envPresent, {
+    OPENAI_API_KEY: false,
+    OPENAI_BASE_URL: false,
+    NETLIFY_AI_GATEWAY_KEY: false,
+    NETLIFY_AI_GATEWAY_URL: false,
+  });
 });

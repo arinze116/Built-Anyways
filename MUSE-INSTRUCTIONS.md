@@ -220,3 +220,22 @@ Sequence:
 3. Read function logs immediately, and again after a short delay. Record every stage record seen, or their absence. Check Database row and Gateway usage before any further step. No second retry.
 4. Record deploy ID, proof status and duration, request ID, stages, denial or failure stage, Gateway model and request count if any, saved/read-back result, and credit balance after, in MUSE-STATUS.md. Commit, push, verify remote SHA.
 5. If proof passes, stop and report to Christian. Journey build deploys need separate approval. If it fails, stop and report the exact stage. Do not keep deploying.
+
+## 2026-12-12 16:06 WAT | Muse review: two checks, then one diagnostic deploy approved
+
+Christian approved exactly this cycle: two checks first, then one diagnostic production deploy and one proof POST. No second deploy, no second proof, no submission, no plan change.
+
+Checks before deploying:
+1. List which provider environment variable NAMES exist at built-anyway project level and arinze116 team level. Names only, never values: OPENAI_API_KEY, OPENAI_BASE_URL, and Anthropic/Gemini equivalents. Netlify never overrides user-set provider vars, and stale or empty pairs suppress AI Gateway injection. Remove or correct any user-set pair that would suppress injection. Record what was found and changed.
+2. Confirm the exact model ID in the proof code appears in Netlify live Zero Data Retention provider list at https://api.netlify.com/api/v1/ai-gateway/providers/detailed. If absent, switch to a listed small model and record the change.
+
+Diagnostic fix, same cycle:
+3. Official OpenAI SDK instantiated with no arguments, reading injected OPENAI_API_KEY and OPENAI_BASE_URL.
+4. Safe Gateway error code and upstream status in the 503 response body. No secrets, no entry content.
+5. Tiny Gateway ping mode to separate Gateway unreachable from report request too heavy. Run the ping first in production, then the one proof POST only if the ping answers, unless the ping itself is the proof path. Record both results distinctly. The ping does not count as the proof POST, but keep it to one ping.
+6. Tests for the new behaviour. npm test and PostgreSQL test, exact results recorded.
+
+Deploy and proof:
+7. One live session: fresh proof token, hash only as deploy-scoped env var, one production deploy, hello page 200 unauthenticated, ping, then one proof POST. Read function logs immediately and after a short delay. Check Database row, Gateway usage, credits against the 250.888 reading.
+8. Record all evidence in MUSE-STATUS.md, including which of the two checks found a cause, if either did. Commit, push, verify remote SHA.
+9. If Netlify CLI authorisation is needed, output the authorisation link clearly and stop for Christian.
