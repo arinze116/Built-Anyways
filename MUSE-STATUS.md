@@ -198,3 +198,22 @@ Christian authorised CLI ticket `15cdff64ad03ceb847a0c7b1bc2e8169`. Ticket statu
 | Credits | Unverified | Last read 250.888 before this cycle. This cycle used one production deploy (15 credits published rate) plus ping usage 15 tokens plus proof attempt usage unknown. Balance after not read; billing API endpoint not identified. |
 
 Conclusion: the Gateway hang is not injection, model, or SDK path. The ping proves a tiny completion works in 715ms. The full proof request still fails with 503, and the failing stage/code was not captured because the proof script discards the error body. Next approved step should first fix the proof script to surface the 503 evidence, then decide on another deploy/proof cycle. Approval for this cycle is used.
+
+## 2026-12-12 18:20 WAT | Shrunk report cycle: Gateway answers, validation rejects
+
+Christian approved: fix proof script, shrink report request, one deploy, retry proof. Cycle ran exactly once. No second deploy or proof.
+
+Changes: proof script prints full 503 body evidence. Report request shrunk: completion cap 1400 to 740 tokens for six entries (500 + 40/entry), chapters 60-110 to 30-45 words, exactly two patterns instructed (schema allows 2-3), evidence max 2 per pattern, shorter salvage/bullets/share post. Gateway timeout 20s to 23s inside 27s proof budget, maxRetries 0 kept. Honesty rules unchanged. Tests 32 of 32.
+
+| Check | Status | Evidence |
+| --- | --- | --- |
+| Auth | Passed | Stored CLI token still valid, accounts API HTTP 200, team arinze116. No new authorisation needed. |
+| Credits before | Unverified | Balance endpoint not identified; last read 250.888 before previous cycle, which spent one deploy plus ping/proof usage. |
+| Production deploy | Passed | Deploy `6b1d81f589be72da5b71e6ad`, 18:18 WAT, fresh proof token hash deploy-scoped. Hello HTTP 200, request `01M9NM7PWZE61HBK15BF6P36YK`. |
+| Gateway ping | Passed | HTTP 200, latency 676ms, model `gpt-4.1-mini-2025-04-14`, env_present all true, request `01M9NM7Q88KG1N7ZF036RBB83B`. |
+| Single proof POST | Failed validation | HTTP 503 in 17.3s, request `01M9NM7SMWSF9K3E4T2X0W758T`, stage `gateway_start`, code `invalid_report`, issue `salvage_retention`, attempts 2, usage 3597 in / 1268 out / 4865 total. The Gateway answered both attempts inside budget; the model returned a Kill it kindly row with empty keep_this on both attempts, which validation rejects. This is no longer a timeout or Gateway failure. |
+| Function logs | Partial | Ping stage/done logs retrieved with request correlation. Proof stage logs not yet in the delayed read. |
+| Database row | Unverified | `netlify database connect` again hit a database without `reports` table (branch/local), production row unverified. No saved proof returned, consistent with validation failure before write. |
+| Credits after | Unverified | This cycle: one deploy (15 credits published rate) plus ping 15 tokens plus proof 4865 tokens. Balance not read. |
+
+Next fix, no deploy needed to prepare: deterministically repair empty keep_this for Kill it kindly from the entry's own recorded lesson/gave_you in code, instead of rejecting the whole report. Then one more approved deploy/proof cycle should pass if validation is the only remaining blocker. Approval for this cycle is used.

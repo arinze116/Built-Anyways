@@ -25,11 +25,12 @@ async function check() {
   });
   const requestId = response.headers.get("x-nf-request-id");
   const correlation = /^[\w-]{1,80}$/.test(requestId ?? "") ? requestId : undefined;
+  const result = await response.json().catch(() => null);
   if (response.status !== 201 && response.status !== 200) {
-    throw new Error(`Netlify returned HTTP ${response.status}${correlation ? ` for request ${correlation}` : ""}. Check the function log and database before another attempt.`);
+    console.error(JSON.stringify({ status: response.status, requestId: correlation, body: result }, null, 2));
+    throw new Error(`Netlify returned HTTP ${response.status}${correlation ? ` for request ${correlation}` : ""}. Evidence printed above. Check the function log and database before another attempt.`);
   }
 
-  const result = await response.json();
   assert.deepEqual(result.totals, computeTotals(sampleEntries), "Stored totals differ from the fixture.");
   assert.equal(result.report.chapters.length, 3);
   assert.ok(result.report.patterns.length >= 2);

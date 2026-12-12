@@ -23,7 +23,7 @@ const env = {
 };
 
 function sampleReport() {
-  const body = 'Patch Night gave you a route planner and a useful reminder about the end of a build. The idea was small enough to explain clearly. The part that needed more attention was the export path, which you named in your lesson. Put that path at the beginning of the next prototype. It will be easier to decide what to keep once someone else can try the work.';
+  const body = 'Patch Night gave you a route planner and a clear lesson about the end of a build. The export path needed attention first. Put that path at the start of the next prototype, then decide what deserves to survive.';
   return {
     verdict_stamp: 'Keep the useful part',
     verdict_line: 'The route planner has more to teach you.',
@@ -239,7 +239,7 @@ test('R-GATEWAY-TIMEOUT aborts a slow request within the configured budget witho
   assert.equal(error.code, 'gateway_unavailable');
 });
 
-test('R-GATEWAY-TIMEOUT gives validation repair one shared twenty-second deadline', async (t) => {
+test('R-GATEWAY-TIMEOUT gives validation repair one shared twenty-three-second deadline', async (t) => {
   const deadline = new AbortController();
   const timer = t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
   const attemptSignals = [];
@@ -251,7 +251,7 @@ test('R-GATEWAY-TIMEOUT gives validation repair one shared twenty-second deadlin
     code: 'invalid_report',
   });
   assert.deepEqual(attemptSignals, [deadline.signal, deadline.signal]);
-  assert.deepEqual(timer.mock.calls.map(({ arguments: args }) => args), [[20_000]]);
+  assert.deepEqual(timer.mock.calls.map(({ arguments: args }) => args), [[23_000]]);
 });
 
 test('R-GATEWAY-CAP rejects a provider envelope larger than the response byte budget', async () => {
@@ -266,9 +266,7 @@ test('R-GATEWAY-CAP rejects a provider envelope larger than the response byte bu
 
 function reportForProof(proofEntries) {
   const report = sampleReport();
-  const ending = ' Your next event should start with a clear use for the work after the deadline. A simple demo with ordinary data will also tell you which parts can survive on their own.';
-  report.chapters = report.chapters.map(({ title, body }) => ({ title, body: body + ending }));
-  report.patterns = proofEntries.slice(0, 4).map(({ event_name, build }) => ({
+  report.patterns = proofEntries.slice(0, 2).map(({ event_name, build }) => ({
     title: 'Start with a task that matters',
     finding: 'The build had a workflow you could try away from the event.',
     evidence: [`${event_name}: Build: ${build}`],
@@ -285,7 +283,7 @@ function reportForProof(proofEntries) {
 }
 
 test('R-GATEWAY-CAP budgets a complete report for six and twelve salvage rows', async () => {
-  for (const [proofEntries, tokenCap] of [[sampleEntries, 1400], [[...sampleEntries, ...sampleEntries], 1850]]) {
+  for (const [proofEntries, tokenCap] of [[sampleEntries, 740], [[...sampleEntries, ...sampleEntries], 980]]) {
     const report = reportForProof(proofEntries);
     let requestedCap;
     const result = await runAutopsy({ entries: proofEntries, totals: computeTotals(proofEntries) }, {
@@ -297,7 +295,7 @@ test('R-GATEWAY-CAP budgets a complete report for six and twelve salvage rows', 
     });
     assert.equal(requestedCap, tokenCap);
     assert.equal(result.report.chapters.length, 3);
-    assert.equal(result.report.patterns.length, 4);
+    assert.equal(result.report.patterns.length, 2);
     assert.equal(result.report.salvage.length, proofEntries.length);
     assert.equal(result.report.proof_bullets.length, 5);
   }
