@@ -13,10 +13,8 @@ function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function proofSlug(request, env) {
-  const token = request.headers.get("authorization")?.match(/^Bearer ([\w-]{43})$/)?.[1];
-  const expected = env.BUILT_ANYWAY_PROOF_TOKEN_HASH;
-  if (!token || !/^[a-f0-9]{64}$/.test(expected ?? "")) return null;
+function proofSlug(token, expected) {
+  if (!/^[a-f0-9]{64}$/.test(expected ?? "")) return null;
   if (!timingSafeEqual(Buffer.from(sha256(token), "hex"), Buffer.from(expected, "hex"))) {
     return null;
   }
@@ -57,12 +55,23 @@ export function makeCoreProof({ openDatabase, generateReport, env = process.env,
     if (request.method !== "POST") {
       return json({ error: "Use POST for the proof." }, 405, { Allow: "POST" });
     }
-    const slug = proofSlug(request, env);
-    if (!slug || context?.deploy?.context !== "production" || context.deploy.published !== true) {
+
+    const netlifyRequestId = context?.requestId;
+    const requestId = typeof netlifyRequestId === "string" && /^[\w-]{1,80}$/.test(netlifyRequestId)
+      ? netlifyRequestId
+      : undefined;
+    function denyProof(code) {
+      log({ event: "core_proof_denied", request_id: requestId, code });
       return json({ error: "The proof route is unavailable." }, 404);
     }
 
-    const requestId = /^[\w-]{1,80}$/.test(context.requestId ?? "") ? context.requestId : undefined;
+    const token = request.headers.get("authorization")?.match(/^Bearer ([\w-]{43})$/)?.[1];
+    if (!token) return denyProof("token_missing");
+    const slug = proofSlug(token, env.BUILT_ANYWAY_PROOF_TOKEN_HASH);
+    if (!slug) return denyProof("token_mismatch");
+    if (context?.deploy?.context !== "production") return denyProof("wrong_context");
+    if (context.deploy.published !== true) return denyProof("not_published");
+
     let stage = "database_connect";
     let client;
     let inTransaction = false;

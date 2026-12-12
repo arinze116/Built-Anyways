@@ -51,3 +51,27 @@
 
 - Christian reported 269 credits available for `arinze116` after the proof attempt. The balance fell by 31 credits from the 300-credit reading on 10 Dec at 23:52 WAT.
 - Netlify lists two production deploys and publishes a rate of 15 credits per production deploy. The billing breakdown and AI inference request count are unverified. The observed balance change leaves the debit by feature unknown. [Netlify credit rates](https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-credit-based-plans/billing-faq-for-credit-based-plans/#how-do-credits-work-for-production-deploys-ai-inference-compute-forms-submissions-bandwidth-and-web-requests)
+
+## 2026-12-12 01:33 WAT | Proof 404 diagnosis and guard logging
+
+- Reproduced the observability defect on the prior handler. Missing credentials, a mismatched credential, the wrong deploy context, and an unpublished production deploy each returned HTTP `404` with zero log records. The prior live proof request `01M9KSYR33EY0XKPGPP40HFK1D` still has no confirmed point of failure. An empty CLI log result can mean the deploy function list was empty or that the query found no entries. The original PostgreSQL read found no matching report.
+- Verified the saved deploy manifest, `netlify/functions/core-proof.mjs`, and the proof runner with a stubbed fetch. All use `POST /api/core-proof`. The prior CLI 27.27.0 deploy sent that route in its function configuration and submitted the name `BUILT_ANYWAY_PROOF_TOKEN_HASH` with Functions scope. A 32-byte base64url credential matched the 43-character Bearer parser in all 256 local fixtures. Netlify documents `context.deploy.context`, `context.deploy.published` as a boolean, and `context.requestId`. [Netlify Functions API](https://docs.netlify.com/build/functions/api/#deploy)
+- Unverified for deploy `6b1c93436b0bcbc9547a6d66`: live function registration and route delivery, runtime deploy context, and presence of the hash at runtime. The read-only deploy API returned HTTP `401` and `netlify status --json` reported `NOT_LOGGED_IN`. An authenticated deploy lookup can expose `available_functions`. The documented deploy GET schema supplies no deploy-scoped environment snapshot. [Netlify deploy API](https://open-api.netlify.com/#operation/getSiteDeploy) · [Functions environment scope](https://docs.netlify.com/build/functions/environment-variables/#overrides-and-limitations)
+- Implemented `R-PROOF-ACCESS-1` denial evidence in `src/core-proof.mjs`. The handler logs `core_proof_denied` with the validated Netlify request ID and one of `token_missing`, `token_mismatch`, `wrong_context`, or `not_published`. `token_missing` includes malformed Bearer headers. `token_mismatch` includes an absent or invalid configured digest. Rejections still return the generic no-store `404` and reach neither Database nor Gateway. Tests also cover the `405` and the committed production `201` paths.
+- With the prior silent guard, `node --test test/core-proof.test.mjs` produced the following RED output. The same command after the fix produced the GREEN output below. `npm test` passed 21 of 21. `npm run test:postgres` passed 1 of 1 against a disposable PostgreSQL server. The new local ZIP passed `unzip -tq`, declared `POST /api/core-proof`, and contained all four denial codes.
+
+  ```text
+  not ok 1 - R-PROOF-ACCESS-1 logs token_missing for missing authorization
+      + []
+  # fail 5
+
+  ok 1 - R-PROOF-ACCESS-1 logs token_missing for missing authorization
+  ok 3 - R-PROOF-ACCESS-1 logs token_mismatch for wrong bearer credential
+  ok 4 - R-PROOF-ACCESS-1 logs wrong_context for preview deploy
+  ok 5 - R-PROOF-ACCESS-1 logs not_published for unpublished production deploy
+  # pass 8
+  # fail 0
+  ```
+
+- This phase made zero Netlify deploys and sent zero live proof requests. The 404 remains narrowed to route delivery or a pre-Gateway guard. The published charge for one production deploy is 15 credits. Proof usage depends on the request, compute, Database and any model activity, so the combined debit cannot be known in advance. [Netlify credits and usage rates](https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-credit-based-plans/billing-faq-for-credit-based-plans/#how-do-credits-work-for-production-deploys-ai-inference-compute-forms-submissions-bandwidth-and-web-requests)
+- Scorecard evidence. Engineering has the guard tests, PostgreSQL result, and local bundle. Research has the Netlify contract and the failed metadata lookup. Productivity has the verified feature-branch push. Design, branding, and video have no deliverables in this phase. Memory proposal for `orgmem add --type lesson`, sourced to this entry and the deployment log: when an endpoint masks multiple denials behind one public status, log a bounded internal reason and request ID before each denial.
