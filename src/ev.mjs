@@ -32,6 +32,8 @@ export function priceNextBet(input) {
   if (entrants >= 500) conditions.push('Pick the smallest track you honestly fit, not the headline track.');
   if (days > 5) conditions.push(`Cap the build at ${Math.max(2, Math.floor(days / 2))} days and protect the core journey first.`);
   if (dayValue === null) conditions.push('Price one day of your time and run this again before deciding.');
+  if (dayValue !== null && net < 0) conditions.push('Only enter if the build itself, not the prize, justifies the days.');
+  if (!conditions.length) conditions.push('Only enter with a hard day cap and the core journey built first.');
 
   let verdict;
   if (!freeToBuild && !worthIfLoses) verdict = 'Skip';
