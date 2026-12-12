@@ -239,3 +239,7 @@ Primitive proof path for submission form: open https://built-anyway.netlify.app/
 ## 2026-12-12 18:52 WAT | 3D UI redesign built, deploy awaiting CLI authorisation
 
 Christian: "The UI is too weird. Make it 3D UI design." Redesign done locally: dimensional hero with layered case-file stack, floating stamp and stat chips, perspective floor grid, pointer tilt (desktop only, off for touch/reduced motion), paper sheets with stacked layers on every screen, extruded press-depth buttons, raised entry/totals/salvage cards, consistent depth system. Identity kept: ink black, warm paper, stamp red, serif + mono. No API/function changes. Tests 38/38. Deploy not yet run: Netlify CLI on node1 is not logged in (prior token was in-memory only). Authorisation ticket issued, awaiting Christian. Deploy budget: 2 of 4 used, this redesign will use 1.
+
+## 2026-12-12 19:27 WAT | 3D UI redesign deployed live
+
+Christian authorised CLI ticket 1e72c6605f47195a6b9ba6253fd8393d (status authorized: true, exchange OK, token via env only). Exactly one production deploy: 6b1d91e468bca5b33629c42a, live, https://built-anyway.netlify.app. Deploy budget: 3 of 4 approved used, 1 remains. Verified unauthenticated: landing HTTP 200, saved report /r/d8bd596fcec252f6e5e203f7 HTTP 200, served styles.css HTTP 200 (14486 bytes) containing perspective/3D transforms, sample flow present in landing markup. No autopsy run. Deploy log: https://app.netlify.com/projects/built-anyway/deploys/6b1d91e468bca5b33629c42a
