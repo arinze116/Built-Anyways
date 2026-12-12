@@ -163,11 +163,10 @@ test('R-GATEWAY-SCHEMA preserves per-entry salvage when two entries have the sam
   );
 });
 
-test('R-GATEWAY-SCHEMA rejects invented narrative numbers, unbounded actions and absent keep items', async () => {
+test('R-GATEWAY-SCHEMA rejects invented narrative numbers and unbounded actions', async () => {
   const broken = [
     (report) => { report.verdict_line = 'I acquired 800 users.'; },
     (report) => { report.salvage[0].next_action = 'Write a spec (121 minutes)'; },
-    (report) => { report.salvage[0].keep_this = ''; },
   ];
   for (const damage of broken) {
     const report = sampleReport();
@@ -335,4 +334,15 @@ test('R-GATEWAY-PING reports missing injected env names without values', async (
     NETLIFY_AI_GATEWAY_KEY: false,
     NETLIFY_AI_GATEWAY_URL: false,
   });
+});
+
+test('salvage_retention repair fills empty keep_this from the entry lesson', async () => {
+  const report = sampleReport();
+  report.salvage[0].keep_this = '';
+  const result = await runAutopsy({ entries, totals }, {
+    env,
+    client: fakeClient(async () => completion(JSON.stringify(report))),
+  });
+  assert.equal(result.report.salvage[0].keep_this, 'Keep this: Test the export first');
+  assert.equal(result.gateway.attempts, 1);
 });

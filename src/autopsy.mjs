@@ -196,6 +196,17 @@ function parseReport(content, entries, evidence) {
     throw new InvalidOutput('salvage_coverage');
   }
 
+  // Deterministic repair: a Kill it kindly row must name what to keep.
+  // If the model left keep_this empty, fill it from the entry's own
+  // recorded lesson or what it gave the builder, never invented text.
+  report.salvage.forEach((row, index) => {
+    if (row.call === 'Kill it kindly' && !row.keep_this) {
+      const entry = entries[index];
+      const source = entry.hardest_lesson || entry.gave_you || entry.build;
+      row.keep_this = source ? `Keep this: ${displayText(String(source)).replace(/\p{N}/gu, '').replace(/\s+/g, ' ').trim()}` : 'Keep the lesson from this build.';
+    }
+  });
+
   const actionProse = report.salvage.map((row) => {
     const duration = / \(([1-9]\d{0,2}) minutes?\)$/u.exec(row.next_action);
     if (!duration || Number(duration[1]) > 120) throw new InvalidOutput('salvage_duration');

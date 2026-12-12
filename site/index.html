@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Built Anyway | Your hackathon year, autopsied</title>
+<meta name="description" content="Built Anyway turns a year of hackathon wins, losses, and unfinished builds into an honest report on what the work is worth now.">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <a class="brand" href="#home">Built Anyway</a>
+  <nav aria-label="Main">
+    <a href="#home">Home</a>
+    <a href="#year">Your year</a>
+    <a href="#next-bet">Next bet</a>
+    <a href="#sample">Sample</a>
+  </nav>
+</header>
+<main id="main">
+  <section id="view-home" class="view">
+    <div class="hero">
+      <p class="kicker">Netlify Unwrapped · Year in Review</p>
+      <h1>Your hackathon year, autopsied.</h1>
+      <p class="lede">Built Anyway turns a year of hackathon wins, losses, and unfinished builds into an honest report on what the work is worth now, what to salvage, and whether the next hackathon is worth entering.</p>
+      <div class="hero-actions">
+        <a class="btn btn-stamp" href="#year">Autopsy my year</a>
+        <a class="btn btn-ghost" href="#sample">See a sample report</a>
+      </div>
+      <p class="stamp-sample" aria-label="Sample verdict stamp: Lost some, kept plenty">Lost some, kept plenty</p>
+      <p class="primitive-note">The autopsy is written through Netlify AI Gateway. Every number is computed in code, never invented by the model. Saved reports live in Netlify Database. No login, free to use.</p>
+    </div>
+    <div class="paper home-points">
+      <h2>What you get</h2>
+      <ol class="points">
+        <li><strong>The honest totals.</strong> Entries, submissions, placements, days, money in, money out, builds still live.</li>
+        <li><strong>The pattern.</strong> What kept repeating, shown with evidence from your own entries.</li>
+        <li><strong>The salvage plan.</strong> Keep alive, turn into client proof, archive with pride, or kill it kindly.</li>
+        <li><strong>The next bet.</strong> Expected value with the working shown, before you enter the next one.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="view-year" class="view paper" hidden>
+    <h2>Your year</h2>
+    <p>Add each hackathon you tried in 2026. One to twelve entries. Drafts save in this browser as you type, so a refresh loses nothing.</p>
+    <div class="row-actions">
+      <button type="button" id="load-sample" class="btn btn-plain">Load sample year</button>
+      <button type="button" id="add-entry" class="btn btn-plain">Add an entry</button>
+    </div>
+    <p id="year-error" class="error" role="alert" hidden></p>
+    <div id="entries"></div>
+    <div class="running" aria-live="polite">
+      <h3>Running totals, computed in code</h3>
+      <p id="running-totals">No entries yet.</p>
+    </div>
+    <button type="button" id="to-totals" class="btn btn-stamp">Check the totals</button>
+  </section>
+
+  <section id="view-totals" class="view paper" hidden>
+    <h2>Check the totals</h2>
+    <p>These numbers are computed in code from your entries. The model gets them as facts and cannot change them. Fix anything that looks wrong before the autopsy runs.</p>
+    <div id="totals-grid" class="totals-grid"></div>
+    <p id="totals-note" class="note"></p>
+    <p id="run-error" class="error" role="alert" hidden></p>
+    <p id="run-status" class="note" aria-live="polite" hidden></p>
+    <div class="row-actions">
+      <a class="btn btn-plain" href="#year">Back to entries</a>
+      <button type="button" id="run-autopsy" class="btn btn-stamp">Run the autopsy</button>
+    </div>
+  </section>
+
+  <section id="view-report" class="view paper report" hidden>
+    <div id="report-body"></div>
+    <div id="report-actions" class="report-actions">
+      <h3>Keep it</h3>
+      <p id="save-note" class="note">Saving stores this report in Netlify Database and gives you a shareable link. Anyone with the link can open it. No account, no email.</p>
+      <div class="row-actions">
+        <button type="button" id="save-report" class="btn btn-stamp">Save and get shareable link</button>
+        <button type="button" id="copy-bullets" class="btn btn-plain">Copy proof bullets</button>
+        <button type="button" id="copy-rule" class="btn btn-plain">Copy my one rule</button>
+        <button type="button" id="copy-share" class="btn btn-plain">Copy share post</button>
+        <button type="button" id="download-md" class="btn btn-plain">Download markdown</button>
+        <a class="btn btn-plain" href="#next-bet">Price the next bet</a>
+      </div>
+      <p id="save-result" class="note" aria-live="polite"></p>
+      <p id="copy-result" class="note" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section id="view-next-bet" class="view paper" hidden>
+    <h2>Price the next bet</h2>
+    <p>Expected value with the working shown. Real prizes are uneven and fields are not random, so this prices the bet roughly. It does not forecast a win.</p>
+    <div class="row-actions">
+      <button type="button" class="btn btn-plain preset" data-preset="small">Example: small niche event</button>
+      <button type="button" class="btn btn-plain preset" data-preset="huge">Example: huge open event</button>
+    </div>
+    <p class="note">Presets are examples, not live event data.</p>
+    <form id="ev-form" novalidate>
+      <div class="grid2">
+        <label>Event name <input name="event_name" maxlength="80" autocomplete="off"></label>
+        <label>Currency
+          <select name="currency"><option>USD</option><option>NGN</option></select>
+        </label>
+        <label>Total prize pool <input name="prize_pool" type="number" min="0" step="any" required></label>
+        <label>Number of prizes <input name="prizes" type="number" min="1" step="1" required></label>
+        <label>Expected entrants or teams <input name="entrants" type="number" min="1" step="1" required></label>
+        <label>Days it will cost you <input name="days" type="number" min="0.5" step="0.5" required></label>
+        <label>Entry cost, if any <input name="entry_cost" type="number" min="0" step="any" value="0"></label>
+        <label>Value of one day of your time, optional <input name="day_value" type="number" min="0" step="any" placeholder="Leave blank to keep time in days"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="free_to_build"> Is it free to build?</label>
+      <label class="check"><input type="checkbox" name="worth_if_loses"> Is the build worth having if it wins nothing?</label>
+      <p id="ev-error" class="error" role="alert" hidden></p>
+      <button type="submit" class="btn btn-stamp">Price it</button>
+    </form>
+    <div id="ev-result" aria-live="polite"></div>
+  </section>
+</main>
+<footer class="footer">
+  <p>Built Anyway · Hackathon Autopsy report · Written through Netlify AI Gateway, numbers computed in code, saved reports in Netlify Database.</p>
+</footer>
+<script src="/app.js" defer></script>
+</body>
+</html>
