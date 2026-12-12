@@ -352,3 +352,19 @@ $('#ev-form').addEventListener('submit', async ev=>{
 });
 
 route();
+
+/* 3D hero tilt: pointer only, disabled for touch and reduced motion */
+(function(){
+  const stack=document.getElementById('hero-stack');
+  if(!stack) return;
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if(!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+  const scene=stack.parentElement; let raf=0;
+  scene.addEventListener('pointermove',e=>{
+    const r=scene.getBoundingClientRect();
+    const x=(e.clientX-r.left)/r.width-.5, y=(e.clientY-r.top)/r.height-.5;
+    cancelAnimationFrame(raf);
+    raf=requestAnimationFrame(()=>{ stack.style.transform=`rotateX(${9-y*14}deg) rotateY(${-13+x*18}deg)`; });
+  });
+  scene.addEventListener('pointerleave',()=>{ stack.style.transform=''; });
+})();

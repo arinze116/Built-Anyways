@@ -235,3 +235,7 @@ Changes: salvage_retention repaired deterministically from the entry's own lesso
 | Submission | Not done | No submission, registration, or plan change. Awaits Christian approval, target Sun 13 Dec. |
 
 Primitive proof path for submission form: open https://built-anyway.netlify.app/#year, Load sample year, Check the totals, Run the autopsy, screenshot the report with verdict stamp and salvage plan; or screenshot the saved report at https://built-anyway.netlify.app/r/d8bd596fcec252f6e5e203f7 plus Netlify dashboard AI Gateway usage for team arinze116.
+
+## 2026-12-12 18:52 WAT | 3D UI redesign built, deploy awaiting CLI authorisation
+
+Christian: "The UI is too weird. Make it 3D UI design." Redesign done locally: dimensional hero with layered case-file stack, floating stamp and stat chips, perspective floor grid, pointer tilt (desktop only, off for touch/reduced motion), paper sheets with stacked layers on every screen, extruded press-depth buttons, raised entry/totals/salvage cards, consistent depth system. Identity kept: ink black, warm paper, stamp red, serif + mono. No API/function changes. Tests 38/38. Deploy not yet run: Netlify CLI on node1 is not logged in (prior token was in-memory only). Authorisation ticket issued, awaiting Christian. Deploy budget: 2 of 4 used, this redesign will use 1.
