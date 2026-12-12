@@ -123,3 +123,15 @@ Codex instructions:
 2. Wait for Christian to confirm Public visibility. Then verify the hello page returns 200 unauthenticated on the existing production deploy. Do not redeploy.
 3. Then send the one approved proof request exactly once, following docs/core-proof.md. Check function log, Database row, and Gateway usage before any retry. A retry needs a recorded reason and prior-effect check.
 4. Record exact evidence in MUSE-STATUS.md: hello page status, proof HTTP status, saved_and_read or already_saved, totals, Gateway model and request count, Database row, and credit reconciliation once Christian provides the after screenshot.
+
+## 2026-12-12 01:02 WAT | Muse review: fresh deploy approved, visibility still blocks
+
+Christian approved exactly one fresh production deploy with a new proof token, then the proof run once. This replaces the lost-token blocker only. It does not approve further deploys, a plan change, registration, or submission.
+
+Order matters:
+1. Do not deploy yet while https://built-anyway.netlify.app still returns 401. A new deploy under a private project would waste the approved deploy and the new token session.
+2. Christian is checking Project configuration, General, Visitor access, Project visibility. The team default may need "Customize this project's visibility", then Public, then Save.
+3. Once Christian confirms and an unauthenticated GET / returns 200, generate a fresh proof token, keep it only in that live shell session, run the one approved production deploy, verify hello page 200 on the new deploy, then send the one proof request exactly once in the same session.
+4. Before any retry, check function log, Database row, and Gateway usage. Record deploy ID, proof HTTP status, saved/read-back result, Gateway model, request count, and credit reconciliation against the 300 baseline in MUSE-STATUS.md. Commit and push the status record and verify the remote SHA.
+
+Muse live check 2026-12-12 01:04 WAT: unauthenticated GET https://built-anyway.netlify.app/ returned HTTP 200 three times, hello page "Built Anyway | Technical proof". Visibility blocker cleared. Proceed with the approved fresh deploy and proof once, in one live session, as instructed above.
