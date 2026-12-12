@@ -217,3 +217,21 @@ Changes: proof script prints full 503 body evidence. Report request shrunk: comp
 | Credits after | Unverified | This cycle: one deploy (15 credits published rate) plus ping 15 tokens plus proof 4865 tokens. Balance not read. |
 
 Next fix, no deploy needed to prepare: deterministically repair empty keep_this for Kill it kindly from the entry's own recorded lesson/gave_you in code, instead of rejecting the whole report. Then one more approved deploy/proof cycle should pass if validation is the only remaining blocker. Approval for this cycle is used.
+
+## 2026-12-12 19:00 WAT | Full journey built and live, 2 of 4 approved deploys used
+
+Christian approved fix plus full journey build, up to 4 production deploys. Muse built directly (Codex models removed).
+
+Changes: salvage_retention repaired deterministically from the entry's own lesson/gave_you; full journey in `site/` (landing, entry capture with autosave, totals check, report, labelled fictional sample, next-bet EV calculator, save/share/copy/markdown/delete); public API in `src/api.mjs` (`/api/autopsy`, `/api/next-bet`, `/api/reports`, `/api/reports/:slug`) with server validation and per-IP plus global in-memory rate limits plus Netlify function rateLimit config; proof route unchanged and gated; README completed with primitive explanation. Tests 38 of 38 (32 prior plus journey/validation/EV/rate-limit/save-read-delete and salvage repair).
+
+| Check | Status | Evidence |
+| --- | --- | --- |
+| Deploy 1 | Passed | `6b1d86ac643ee208c4cd8ad9` live, landing HTTP 200 with hero copy |
+| Next bet live | Passed | Small niche example: 5 of 80, expected prize USD 250, time cost USD 400, verdict Enter only if |
+| Real autopsy live | Passed | POST /api/autopsy on six sample entries: HTTP 200 in 9.1s, gateway model gpt-4.1-mini-2025-04-14, attempts 1, totals 6 entries / 4 submitted / 2 placed / 17.5 days / USD net 237.65 / NGN net -4000, 2 patterns, 5 proof bullets, 6 salvage rows, Kill it kindly rows carry keep_this |
+| Save and share live | Passed | POST /api/reports 201 slug d8bd596fcec252f6e5e203f7, GET read back 200, /r/<slug> page 200 |
+| Deploy 2 | Passed | `6b1d86f40cd8de49e20a6ba7` live after EV conditions fix, landing 200, saved slug page still 200, EV conditions now listed |
+| Credits | Unverified | Billing API endpoints tried returned 404; last read 250.888 before previous cycles. This approval used 2 production deploys (15 credits each published rate) plus one autopsy run. |
+| Submission | Not done | No submission, registration, or plan change. Awaits Christian approval, target Sun 13 Dec. |
+
+Primitive proof path for submission form: open https://built-anyway.netlify.app/#year, Load sample year, Check the totals, Run the autopsy, screenshot the report with verdict stamp and salvage plan; or screenshot the saved report at https://built-anyway.netlify.app/r/d8bd596fcec252f6e5e203f7 plus Netlify dashboard AI Gateway usage for team arinze116.
