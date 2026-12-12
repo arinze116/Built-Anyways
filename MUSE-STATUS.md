@@ -181,3 +181,20 @@ Christian lifted the Codex-only boundary ("Continue with the writing of code now
 | Deploy and proof | Pending | Exactly one production deploy, one ping, and one proof POST only if the ping answers, per Christian's 16:06 WAT approval. No deploy or proof sent yet in this cycle. Credits last read 250.888. |
 
 Next: Christian authorises the CLI ticket, then check 1 runs, then the single deploy, ping and proof sequence.
+
+## 2026-12-12 17:34 WAT | Diagnostic deploy: ping passes, proof still 503
+
+Christian authorised CLI ticket `15cdff64ad03ceb847a0c7b1bc2e8169`. Ticket status `authorized: true`, exchange HTTP 201, token stored on node1 outside the repo. The approved cycle ran exactly once: check 1, one production deploy, one ping, one proof POST. No second deploy or proof.
+
+| Check | Status | Evidence |
+| --- | --- | --- |
+| Check 1, provider env var names | Passed, no cause | Authenticated API: project `built-anyway` env list `[]`, team `arinze116` env list `[]`. No user-set provider variables at either level, nothing removed or corrected. Injection is not suppressed by user vars. |
+| Check 2, model in provider list | Passed, no cause | `gpt-4.1-mini` in Netlify live provider list (recorded 16:20 WAT). |
+| Production deploy | Passed | Deploy `6b1d776823ae4dc492fd352a`, ready, production, 17:33 WAT. Fresh proof token, hash only as deploy-scoped env var. Hello page HTTP 200 unauthenticated, request `01M9NHNA7RK21NENP3MNM09SRG`. |
+| Gateway ping | Passed | HTTP 200 in 2.30s, request `01M9NHNAFFS4MGM3V83WF7SH2B`. `env_present` all true: `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `NETLIFY_AI_GATEWAY_KEY`, `NETLIFY_AI_GATEWAY_URL`. Model `gpt-4.1-mini-2025-04-14`, latency 715ms, usage 14 in / 1 out / 15 total, hostname `built-anyway.netlify.app`, path `/v1/chat/completions`. AI Gateway injection and the official SDK path work in production. |
+| Single proof POST | Failed | HTTP 503, request `01M9NHNCYNZWVKP73W3YGGBHRT`. The proof script does not print the 503 body, so the safe `code`/`provider_status`/`stage` evidence added in `63f0e2d` was not captured this run. Fix the proof script to print the error body before any further approved run. |
+| Function logs | Empty | Immediate and delayed CLI log reads first failed (project not linked); after `netlify link`, log read returned two entries with empty messages. No stage evidence retrieved. |
+| Database row | Unverified | `netlify database connect` query found no `reports` table in the connected database (empty public schema), which appears to be a branch/local database, not production. Production row state unverified; no saved proof was returned. |
+| Credits | Unverified | Last read 250.888 before this cycle. This cycle used one production deploy (15 credits published rate) plus ping usage 15 tokens plus proof attempt usage unknown. Balance after not read; billing API endpoint not identified. |
+
+Conclusion: the Gateway hang is not injection, model, or SDK path. The ping proves a tiny completion works in 715ms. The full proof request still fails with 503, and the failing stage/code was not captured because the proof script discards the error body. Next approved step should first fix the proof script to surface the 503 evidence, then decide on another deploy/proof cycle. Approval for this cycle is used.
