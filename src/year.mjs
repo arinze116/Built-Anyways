@@ -13,6 +13,7 @@ export function computeTotals(entries) {
   let days = 0;
   let submittedDays = 0;
   let submitted = 0;
+  let unknown = 0;
   let placed = 0;
   let live = 0;
   const spend = { USD: 0, NGN: 0 };
@@ -25,6 +26,7 @@ export function computeTotals(entries) {
       submittedDays += entry.days_spent;
     }
     if (placingResults.has(entry.result)) placed += 1;
+    if (entry.result === "Unknown, GitHub only") unknown += 1;
     if (entry.still_live) live += 1;
     addMoney(spend, entry.money_spent);
     addMoney(prizes, entry.prize_won);
@@ -34,7 +36,8 @@ export function computeTotals(entries) {
     entries: entries.length,
     submitted,
     placed_or_won: placed,
-    did_not_submit: entries.length - submitted,
+    did_not_submit: entries.length - submitted - unknown,
+    unknown_result: unknown,
     days_spent: days,
     money_spent: { USD: spend.USD / 100, NGN: spend.NGN / 100 },
     prize_won: { USD: prizes.USD / 100, NGN: prizes.NGN / 100 },

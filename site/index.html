@@ -13,7 +13,8 @@
   <a class="brand" href="#home">Built Anyway</a>
   <nav aria-label="Main">
     <a href="#home">Home</a>
-    <a href="#year">Your year</a>
+    <a href="#home">GitHub year</a>
+    <a href="#year">Edit entries</a>
     <a href="#next-bet">Next bet</a>
     <a href="#sample">Sample</a>
   </nav>
@@ -25,10 +26,20 @@
         <div>
           <p class="kicker">Netlify Unwrapped · Year in Review</p>
           <h1>Your hackathon year, autopsied.</h1>
-          <p class="lede">Built Anyway turns a year of hackathon wins, losses, and unfinished builds into an honest report on what the work is worth now, what to salvage, and whether the next hackathon is worth entering.</p>
+          <p class="lede">Paste your GitHub username. Built Anyway reads your public 2026 repos, detects the likely hackathon builds, and turns the year into an honest report on what the work is worth now and what to salvage.</p>
+          <form id="github-form" class="github-form" novalidate>
+            <label for="github-username">GitHub username</label>
+            <div class="github-row">
+              <span class="github-prefix" aria-hidden="true">github.com/</span>
+              <input id="github-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="arinze116" required>
+              <button type="submit" id="github-go" class="btn btn-stamp">Autopsy my year</button>
+            </div>
+            <p id="github-error" class="error" role="alert" hidden></p>
+            <p id="github-status" class="note github-status" aria-live="polite" hidden></p>
+          </form>
           <div class="hero-actions">
-            <a class="btn btn-stamp" href="#year">Autopsy my year</a>
             <a class="btn btn-ghost" href="#sample">See a sample report</a>
+            <a class="btn btn-ghost" href="#year">Add entries by hand</a>
           </div>
           <p class="primitive-note">The autopsy is written through Netlify AI Gateway. Every number is computed in code, never invented by the model. Saved reports live in Netlify Database. No login, free to use.</p>
         </div>
@@ -60,9 +71,21 @@
     </div>
   </section>
 
+  <section id="view-github" class="view paper" hidden>
+    <div id="github-body"></div>
+    <p id="github-run-error" class="error" role="alert" hidden></p>
+    <p id="github-run-status" class="note" aria-live="polite" hidden></p>
+    <div class="row-actions">
+      <button type="button" id="github-autopsy" class="btn btn-stamp">Autopsy this GitHub year</button>
+      <button type="button" id="github-edit" class="btn btn-plain">Add what GitHub cannot see</button>
+      <a class="btn btn-plain" href="#home">Different username</a>
+    </div>
+    <p class="note">Results, prizes, days and money are not on GitHub. Run now and they stay marked unknown, or add them first for the full honest totals.</p>
+  </section>
+
   <section id="view-year" class="view paper" hidden>
-    <h2>Your year</h2>
-    <p>Add each hackathon you tried in 2026. One to twelve entries. Drafts save in this browser as you type, so a refresh loses nothing.</p>
+    <h2>Add what GitHub cannot see</h2>
+    <p>These entries came from your public GitHub repos, or add them by hand. Correct the result, prize, days and money where you know them. One to twelve entries. Drafts save in this browser as you type.</p>
     <div class="row-actions">
       <button type="button" id="load-sample" class="btn btn-plain">Load sample year</button>
       <button type="button" id="add-entry" class="btn btn-plain">Add an entry</button>

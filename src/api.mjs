@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { computeTotals } from './year.mjs';
 import { validateEntries, validateReport } from './validate.mjs';
 import { priceNextBet } from './ev.mjs';
+import { fetchGithubYear, GithubError } from './github.mjs';
 
 const json = (data, status = 200) => Response.json(data, {
   status,
@@ -37,11 +38,19 @@ async function readJson(request) {
   return JSON.parse(text);
 }
 
-export function makeApi({ openDatabase, generateReport, allowRun, allowSave }) {
+export function makeApi({ openDatabase, generateReport, allowRun, allowSave, allowGithub = () => true, githubYear = fetchGithubYear }) {
   return async function api(request, context) {
     const url = new URL(request.url);
     const ip = context?.ip || request.headers.get('x-nf-client-connection-ip') || 'unknown';
     try {
+      if (url.pathname === '/api/github-year' && request.method === 'GET') {
+        if (!allowGithub(ip)) {
+          return json({ error: 'That is enough GitHub lookups from here for now. Try the sample report, or come back in an hour.' }, 429);
+        }
+        const data = await githubYear(url.searchParams.get('username') ?? '');
+        return json(data);
+      }
+
       if (url.pathname === '/api/autopsy' && request.method === 'POST') {
         if (!allowRun(ip)) {
           return json({ error: 'That is enough autopsies from here for now. Try the sample report, or come back in an hour.' }, 429);
@@ -50,8 +59,13 @@ export function makeApi({ openDatabase, generateReport, allowRun, allowSave }) {
         const { entries, errors } = validateEntries(body?.entries);
         if (errors.length) return json({ error: errors.join(' '), errors }, 400);
         const totals = computeTotals(entries);
-        const { report, gateway } = await generateReport({ entries, totals }, {});
-        return json({ entries, totals, report, gateway: { model: gateway.model, attempts: gateway.attempts } });
+        let github;
+        if (typeof body?.github_username === 'string' && body.github_username) {
+          try { github = await githubYear(body.github_username); } catch { github = undefined; }
+        }
+        const { report, gateway } = await generateReport({ entries, totals, github }, {});
+        return json({ entries, totals, report, ...(github && { github }),
+          gateway: { model: gateway.model, attempts: gateway.attempts } });
       }
 
       if (url.pathname === '/api/next-bet' && request.method === 'POST') {
@@ -73,12 +87,17 @@ export function makeApi({ openDatabase, generateReport, allowRun, allowSave }) {
         const deleteToken = randomBytes(24).toString('base64url');
         const nextBet = body?.next_bet && typeof body.next_bet === 'object'
           && JSON.stringify(body.next_bet).length <= 4096 ? body.next_bet : null;
+        const githubSummary = body?.github && typeof body.github === 'object'
+          && typeof body.github.profile?.login === 'string'
+          && JSON.stringify(body.github).length <= 16384 ? body.github : null;
+        const storedReport = githubSummary
+          ? { ...body.report, github_year: githubSummary } : body.report;
         const client = await openDatabase().pool.connect();
         try {
           await client.query(
             `INSERT INTO reports (slug, entries_json, totals_json, report_json, next_bet_json, delete_token_hash)
              VALUES ($1, $2::jsonb, $3::jsonb, $4::jsonb, $5::jsonb, $6)`,
-            [slug, JSON.stringify(entries), JSON.stringify(totals), JSON.stringify(body.report),
+            [slug, JSON.stringify(entries), JSON.stringify(totals), JSON.stringify(storedReport),
               nextBet ? JSON.stringify(nextBet) : null, sha256(deleteToken)],
           );
         } finally {
@@ -125,6 +144,7 @@ export function makeApi({ openDatabase, generateReport, allowRun, allowSave }) {
       }
       return json({ error: 'Not found.' }, 404);
     } catch (error) {
+      if (error instanceof GithubError) return json({ error: error.message, code: error.code }, error.status);
       if (error?.message === 'too_large') return json({ error: 'That request is too large.' }, 413);
       if (error instanceof SyntaxError) return json({ error: 'That request was not valid JSON.' }, 400);
       if (typeof error?.code === 'string' && error.code.startsWith('gateway_')) {

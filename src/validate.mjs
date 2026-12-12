@@ -4,6 +4,7 @@ export const RESULTS = [
   'Submitted, did not place',
   'Built, did not submit',
   'Registered, did not build',
+  'Unknown, GitHub only',
 ];
 
 const clean = (v, max) => (typeof v === 'string' ? v.replaceAll('\u2014', '-').trim().slice(0, max) : '');
@@ -69,6 +70,7 @@ export function validateEntries(input) {
     if (gave) entry.gave_you = gave;
     const lesson = clean(raw?.hardest_lesson, 240);
     if (lesson) entry.hardest_lesson = lesson;
+    if (raw?.source === 'github') entry.source = 'github';
     const again = clean(raw?.would_enter_again, 30);
     if (again) {
       if (!['yes', 'no', 'only if it changes'].includes(again)) {

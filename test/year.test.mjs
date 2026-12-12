@@ -8,6 +8,7 @@ test("totals preserve half days, outcomes and separate currency ledgers", () => 
     submitted: 4,
     placed_or_won: 2,
     did_not_submit: 2,
+    unknown_result: 0,
     days_spent: 17.5,
     money_spent: { USD: 12.35, NGN: 9000 },
     prize_won: { USD: 250, NGN: 5000 },

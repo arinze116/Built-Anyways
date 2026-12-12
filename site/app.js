@@ -1,7 +1,7 @@
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-const RESULTS = ['Won','Placed','Submitted, did not place','Built, did not submit','Registered, did not build'];
+const RESULTS = ['Won','Placed','Submitted, did not place','Built, did not submit','Registered, did not build','Unknown, GitHub only'];
 const SAMPLE_ENTRIES = [
   {event_name:'Lantern Tools Sprint',month:2,build:'A checklist that helps small repair shops hand over jobs.',days_spent:4.5,money_spent:{currency:'USD',amount:5.1},result:'Won',prize_won:{currency:'USD',amount:250},still_live:true,gave_you:'A reusable checklist component.',hardest_lesson:'Test the handover before adding export.',would_enter_again:'yes'},
   {event_name:'Side Street Data Jam',month:4,build:'A parser that cleans inconsistent inventory spreadsheets.',days_spent:3,money_spent:{currency:'NGN',amount:6000},result:'Placed',prize_won:{currency:'NGN',amount:5000},still_live:false,gave_you:'A reusable parser and test fixtures.',hardest_lesson:'Empty cells broke the demo.'},
@@ -38,6 +38,7 @@ const SAMPLE_REPORT = {
 let entries = loadDraft();
 let current = null; // {entries, totals, report, sample?}
 let nextBet = null;
+let githubData = null;
 
 function loadDraft(){
   try{ const raw = localStorage.getItem('built-anyway-draft'); if(raw) return JSON.parse(raw); }catch(e){}
@@ -49,25 +50,26 @@ function moneyText(m){ return m ? `${m.currency} ${Number(m.amount).toLocaleStri
 
 function computeTotals(list){
   const submittedResults = new Set(['Won','Placed','Submitted, did not place']);
-  let days=0, submitted=0, placed=0, live=0, submittedDays=0;
+  let days=0, submitted=0, placed=0, live=0, submittedDays=0, unknown=0;
   const spend={USD:0,NGN:0}, prizes={USD:0,NGN:0};
   for(const e of list){
     const d = Number(e.days_spent)||0; days+=d;
     if(submittedResults.has(e.result)){ submitted++; submittedDays+=d; }
     if(e.result==='Won'||e.result==='Placed') placed++;
+    if(e.result==='Unknown, GitHub only') unknown++;
     if(e.still_live) live++;
     if(e.money_spent) spend[e.money_spent.currency]+=Math.round(e.money_spent.amount*100);
     if(e.prize_won) prizes[e.prize_won.currency]+=Math.round(e.prize_won.amount*100);
   }
   const div = o => ({USD:o.USD/100, NGN:o.NGN/100});
-  return {entries:list.length, submitted, placed_or_won:placed, did_not_submit:list.length-submitted,
+  return {entries:list.length, submitted, placed_or_won:placed, did_not_submit:list.length-submitted-unknown, unknown_result:unknown,
     days_spent:days, money_spent:div(spend), prize_won:div(prizes),
     net_money:{USD:(prizes.USD-spend.USD)/100, NGN:(prizes.NGN-spend.NGN)/100},
     live_builds:live, average_days_per_submitted_entry: submitted? submittedDays/submitted : null};
 }
 function totalsLine(t){
   const parts=[`${t.entries} entries`,`${t.submitted} submitted`,`${t.placed_or_won} placed or won`,
-    `${t.did_not_submit} entries without a submission`,`${t.days_spent} days`,`${t.live_builds} still live`];
+    `${t.did_not_submit} entries without a submission`,...(t.unknown_result?[`result unknown for ${t.unknown_result} GitHub entries`]:[]),`${t.days_spent} days recorded`,`${t.live_builds} still live`];
   for(const c of ['USD','NGN']){
     if(t.money_spent[c]||t.prize_won[c]) parts.push(`${c} spent ${t.money_spent[c].toLocaleString()}, won ${t.prize_won[c].toLocaleString()}, net ${t.net_money[c].toLocaleString()}`);
   }
@@ -186,6 +188,7 @@ function renderReport(data, heading){
     <p class="verdict-line">${esc(report.verdict_line)}</p>
     <h3>The honest totals, computed in code</h3>
     <p class="evidence">${esc(totalsLine(totals))}</p>
+    ${githubSection(data.github || report.github_year)}
     ${report.chapters.map((c,i)=>`<div class="chapter"><h3>${i+1}. ${esc(c.title)}</h3><p>${esc(c.body)}</p></div>`).join('')}
     <h3>Pattern findings, with evidence</h3>
     ${report.patterns.map((p,i)=>`<div class="finding"><h4>Finding ${i+1}: ${esc(p.title)}</h4><p>${esc(p.finding)}</p>
@@ -206,7 +209,7 @@ function renderReport(data, heading){
 
 function reportMarkdown(){
   const {report, totals, entries:list} = current;
-  return `# Built Anyway: Hackathon Autopsy\n\n**Verdict:** ${report.verdict_stamp}\n\n${report.verdict_line}\n\n## Honest totals (computed in code)\n\n${totalsLine(totals)}\n\n${report.chapters.map((c,i)=>`## ${i+1}. ${c.title}\n\n${c.body}`).join('\n\n')}\n\n## Pattern findings\n\n${report.patterns.map((p,i)=>`### Finding ${i+1}: ${p.title}\n\n${p.finding}\n\nEvidence:\n${p.evidence.map(e=>`- ${e}`).join('\n')}\n\nWhat it cost: ${p.cost}`).join('\n\n')}\n\n## Salvage plan\n\n${report.salvage.map(s=>`- **${s.event_name}**: ${s.call}. ${s.reason} Next: ${s.next_action}${s.keep_this?` ${s.keep_this}`:''}`).join('\n')}\n\n## Proof bullets\n\n${report.proof_bullets.map(b=>`- ${b}`).join('\n')}\n\n## One rule for next year\n\n${report.one_rule}\n${nextBet?`\n## Next bet\n\n${nextBet.event_name||'Next event'}: ${nextBet.verdict}. Chance ${nextBet.chance_fraction} (${nextBet.chance_percent}%), expected prize ${nextBet.currency} ${nextBet.expected_prize}, ${nextBet.days} days${nextBet.time_cost!=null?`, time cost ${nextBet.currency} ${nextBet.time_cost}`:' (time kept in days, not priced)'}.\n`:''}\nEntries: ${list.map(e=>e.event_name).join(', ')}\n`;
+  return `# Built Anyway: Hackathon Autopsy\n\n**Verdict:** ${report.verdict_stamp}\n\n${report.verdict_line}\n\n## Honest totals (computed in code)\n\n${totalsLine(totals)}\n\n${report.chapters.map((c,i)=>`## ${i+1}. ${c.title}\n\n${c.body}`).join('\n\n')}\n\n## Pattern findings\n\n${report.patterns.map((p,i)=>`### Finding ${i+1}: ${p.title}\n\n${p.finding}\n\nEvidence:\n${p.evidence.map(e=>`- ${e}`).join('\n')}\n\nWhat it cost: ${p.cost}`).join('\n\n')}\n\n## Salvage plan\n\n${report.salvage.map(s=>`- **${s.event_name}**: ${s.call}. ${s.reason} Next: ${s.next_action}${s.keep_this?` ${s.keep_this}`:''}`).join('\n')}\n\n## Proof bullets\n\n${report.proof_bullets.map(b=>`- ${b}`).join('\n')}\n\n## One rule for next year\n\n${report.one_rule}\n${nextBet?`\n## Next bet\n\n${nextBet.event_name||'Next event'}: ${nextBet.verdict}. Chance ${nextBet.chance_fraction} (${nextBet.chance_percent}%), expected prize ${nextBet.currency} ${nextBet.expected_prize}, ${nextBet.days} days${nextBet.time_cost!=null?`, time cost ${nextBet.currency} ${nextBet.time_cost}`:' (time kept in days, not priced)'}.\n`:''}\nEntries: ${list.map(e=>e.event_name).join(', ')}\n${(current.github||report.github_year)?`\n## GitHub year (public data, fetched ${String((current.github||report.github_year).fetched_at).slice(0,10)})\n\n@${(current.github||report.github_year).profile.login}: ${(current.github||report.github_year).totals.active_in_year} public repos active in ${(current.github||report.github_year).year}, ${(current.github||report.github_year).totals.created_in_year} created, ${(current.github||report.github_year).totals.detected_hackathon_builds} detected possible hackathon builds (keyword heuristic, not certain), ${(current.github||report.github_year).totals.still_live} with a live homepage. Results, prizes, days and money are not on GitHub and stay unknown unless added.\n`:''}`;
 }
 
 async function copyText(text, label){
@@ -215,7 +218,7 @@ async function copyText(text, label){
 }
 
 function show(view){
-  for(const v of ['home','year','totals','report','next-bet']){
+  for(const v of ['home','github','year','totals','report','next-bet']){
     $('#view-'+v).hidden = v!==view;
   }
   window.scrollTo(0,0);
@@ -243,6 +246,7 @@ async function route(){
       'Sample report · fictional sample builder, not a real record');
     show('report'); return;
   }
+  if(hash==='github' && githubData){ show('github'); return; }
   if(hash==='year'){ renderEntries(); show('year'); return; }
   if(hash==='totals'){ const err=validateLocal(); if(err){ showYearError(err); renderEntries(); show('year'); return; } renderTotals(); show('totals'); return; }
   if(hash==='report' && current){ show('report'); return; }
@@ -267,7 +271,7 @@ $('#run-autopsy').addEventListener('click', async ()=>{
   let step=0; status.textContent=steps[0];
   const timer=setInterval(()=>{ step=Math.min(step+1,steps.length-1); status.textContent=steps[step]; },4000);
   try{
-    const res=await fetch('/api/autopsy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({entries})});
+    const res=await fetch('/api/autopsy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({entries, github_username:githubData?.profile?.login})});
     const data=await res.json();
     if(!res.ok) throw new Error(data.error||'The autopsy could not run.');
     renderReport(data,'Your report');
@@ -282,7 +286,7 @@ $('#save-report').addEventListener('click', async ()=>{
   const btn=$('#save-report'); btn.disabled=true;
   try{
     const res=await fetch('/api/reports',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({entries:current.entries, report:current.report, next_bet:nextBet})});
+      body:JSON.stringify({entries:current.entries, report:current.report, next_bet:nextBet, github:current.github||current.report.github_year})});
     const data=await res.json();
     if(!res.ok) throw new Error(data.error||'Save failed.');
     const link=location.origin+data.url;
@@ -350,6 +354,87 @@ $('#ev-form').addEventListener('submit', async ev=>{
       <p class="note">${esc(data.note)}</p>`;
   }catch(err){ errBox.textContent=err.message; errBox.hidden=false; }
 });
+
+
+function githubSection(g){
+  if(!g?.profile) return '';
+  const t=g.totals, max=Math.max(1,...g.timeline.map(m=>m.created+m.pushed));
+  return `<div class="github-year">
+    <h3>Your GitHub year, from public data</h3>
+    <div class="profile-card">
+      <img src="${esc(g.profile.avatar_url)}" alt="" width="72" height="72" loading="lazy">
+      <div><p class="profile-name">${esc(g.profile.name)} <span class="note">@${esc(g.profile.login)}</span></p>
+      <p class="note">${g.profile.followers} followers · ${g.profile.public_repos} public repos · fetched ${esc(String(g.fetched_at).slice(0,10))}</p>
+      ${g.profile.bio?`<p>${esc(g.profile.bio)}</p>`:''}</div>
+    </div>
+    <div class="totals-grid">
+      <div class="total"><b>${t.active_in_year}</b><span>public repos active in ${g.year}</span></div>
+      <div class="total"><b>${t.created_in_year}</b><span>repos created in ${g.year}</span></div>
+      <div class="total"><b>${t.detected_hackathon_builds}</b><span>detected possible hackathon builds</span></div>
+      <div class="total"><b>${t.still_live}</b><span>active repos with a live homepage</span></div>
+      <div class="total"><b>${t.stars_on_active}</b><span>stars on active repos</span></div>
+    </div>
+    <h4>${g.year} by month, repos created and pushed</h4>
+    <div class="timeline" role="img" aria-label="Monthly GitHub activity in ${g.year}">
+      ${g.timeline.map(m=>`<div class="tl-col" title="${MONTHS[m.month-1]}: ${m.created} created, ${m.pushed} pushed"><div class="tl-bars"><i class="tl-created" style="height:${Math.round(m.created/max*100)}%"></i><i class="tl-pushed" style="height:${Math.round(m.pushed/max*100)}%"></i></div><span>${MONTHS[m.month-1].slice(0,3)}</span></div>`).join('')}
+    </div>
+    ${g.languages.length?`<p><strong>Language mix on active repos:</strong> ${g.languages.slice(0,8).map(l=>`${esc(l.language)} (${l.repos})`).join(' · ')}</p>`:''}
+    ${g.detected.length?`<h4>Detected possible hackathon builds</h4>
+      <p class="note">Keyword heuristic over name, description and topics. Detected, not certain. Correct anything wrong in the editor.</p>
+      ${g.detected.map(r=>`<div class="salvage-row"><p><strong><a href="${esc(r.html_url)}">${esc(r.name)}</a></strong>
+        <span class="call call-archive">${esc(r.hackathon_signals.join(', '))}</span></p>
+        ${r.description?`<p>${esc(r.description)}</p>`:''}
+        <p class="note">${r.language?esc(r.language)+' · ':''}${r.stars} stars${r.homepage?` · <a href="${esc(r.homepage)}">live homepage</a>`:''}${r.archived?' · archived':''}</p></div>`).join('')}`
+      :'<p>No hackathon keyword signals found in active public repos. Your builds may be private, or named without hackathon words. Add them in the editor.</p>'}
+    <p class="note">${g.limits.map(esc).join(' ')}</p>
+  </div>`;
+}
+
+function renderGithubPreview(){
+  $('#github-body').innerHTML = `<h2>Your GitHub year</h2>` + githubSection(githubData) +
+    `<p class="evidence">Prefilled ${githubData.entries.length} editable entries from public repos. Result, prize, days and money stay unknown until you add them.</p>`;
+}
+
+async function runGithubAutopsy(){
+  const btn=$('#github-autopsy'), status=$('#github-run-status'), errBox=$('#github-run-error');
+  errBox.hidden=true; btn.disabled=true; status.hidden=false;
+  const steps=['Reading your GitHub year...','Looking for the pattern...','Making the salvage calls...'];
+  let step=0; status.textContent=steps[0];
+  const timer=setInterval(()=>{ step=Math.min(step+1,steps.length-1); status.textContent=steps[step]; },4000);
+  try{
+    const res=await fetch('/api/autopsy',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({entries, github_username:githubData.profile.login})});
+    const data=await res.json();
+    if(!res.ok) throw new Error(data.error||'The autopsy could not run.');
+    if(!data.github) data.github=githubData;
+    renderReport(data,'Your GitHub year, autopsied');
+    location.hash='report'; show('report');
+  }catch(err){
+    errBox.textContent=err.message; errBox.hidden=false;
+  }finally{ clearInterval(timer); status.hidden=true; btn.disabled=false; }
+}
+
+$('#github-form').addEventListener('submit', async ev=>{
+  ev.preventDefault();
+  const input=$('#github-username'), btn=$('#github-go');
+  const errBox=$('#github-error'), status=$('#github-status');
+  errBox.hidden=true; status.hidden=false; btn.disabled=true;
+  status.textContent='Reading public GitHub repos...';
+  try{
+    const res=await fetch(`/api/github-year?username=${encodeURIComponent(input.value)}`);
+    const data=await res.json();
+    if(!res.ok) throw new Error(data.error||'GitHub lookup failed.');
+    githubData=data;
+    entries=JSON.parse(JSON.stringify(data.entries));
+    saveDraft();
+    renderGithubPreview();
+    location.hash='github'; show('github');
+  }catch(err){
+    errBox.textContent=err.message; errBox.hidden=false;
+  }finally{ status.hidden=true; btn.disabled=false; }
+});
+$('#github-autopsy').addEventListener('click', runGithubAutopsy);
+$('#github-edit').addEventListener('click', ()=>{ location.hash='year'; });
 
 route();
 

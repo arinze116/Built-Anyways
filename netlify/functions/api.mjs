@@ -16,10 +16,11 @@ export default makeApi({
   generateReport: runAutopsy,
   allowRun: makeRateLimiter({ perIp: 6, global: 120 }),
   allowSave: makeRateLimiter({ perIp: 20, global: 300 }),
+  allowGithub: makeRateLimiter({ perIp: 20, global: 300 }),
 });
 
 export const config = {
-  path: ["/api/autopsy", "/api/next-bet", "/api/reports", "/api/reports/*"],
+  path: ["/api/github-year", "/api/autopsy", "/api/next-bet", "/api/reports", "/api/reports/*"],
   rateLimit: {
     windowLimit: 30,
     windowSize: 60,
