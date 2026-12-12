@@ -89,7 +89,7 @@ export function makeApi({ openDatabase, generateReport, allowRun, allowSave, all
           && JSON.stringify(body.next_bet).length <= 4096 ? body.next_bet : null;
         const githubSummary = body?.github && typeof body.github === 'object'
           && typeof body.github.profile?.login === 'string'
-          && JSON.stringify(body.github).length <= 16384 ? body.github : null;
+          && JSON.stringify(body.github).length <= 32768 ? body.github : null;
         const storedReport = githubSummary
           ? { ...body.report, github_year: githubSummary } : body.report;
         const client = await openDatabase().pool.connect();

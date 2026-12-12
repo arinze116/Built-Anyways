@@ -1,8 +1,14 @@
-// GitHub public-data year derivation. Every number here is computed in
-// code from the public REST API payloads. Nothing is invented: results,
-// prizes, days and money are not visible on GitHub, so prefilled entries
-// carry result "Unknown, GitHub only" and zero days until the builder
-// adds what GitHub cannot see.
+// GitHub public-data year derivation. Every number is computed in code
+// from public REST API payloads. Results, prizes, days and money are
+// not visible on GitHub, so prefilled entries carry result
+// "Unknown, GitHub only" and zero days until the builder adds them.
+//
+// Detection is a layered, scored heuristic. Each signal adds points
+// and a plain reason shown in the UI under "Detected because: ...".
+// Topics and strong words count most. README text (top candidates
+// only) counts next, because builders often name the event only
+// there. Weak shape signals (live deploy on a typical host, short
+// build burst) only ever add up to "possible", never "likely" alone.
 
 export class GithubError extends Error {
   constructor(code, status, message) {
@@ -26,18 +32,40 @@ export function parseUsername(input) {
   return USERNAME_RE.test(text) ? text : null;
 }
 
-const HACKATHON_SIGNALS = [
-  ['hackathon', /\bhackathon\b/i],
-  ['hack', /\bhack\b/i],
-  ['devpost', /devpost/i],
-  ['submission', /\bsubmission\b/i],
+const STRONG_WORDS = [
+  ['hackathon', /hackathon/i],
+  ['hacksgiving', /hacksgiving/i],
   ['buildathon', /buildathon/i],
   ['codefest', /codefest/i],
   ['hackfest', /hackfest/i],
+  ['devpost', /devpost/i],
+  ['unwrapped', /unwrapped/i],
+  ['developer fest', /developer\s+fest/i],
+  ['build weekend', /build\s+weekend/i],
+];
+const WEAK_WORDS = [
+  ['submission', /\bsubmission\b/i],
+  ['challenge', /\bchallenge\b/i],
   ['sprint', /\bsprint\b/i],
   ['jam', /\bjam\b/i],
-  ['unwrapped', /unwrapped/i],
-  ['challenge', /\bchallenge\b/i],
+  ['hack', /\bhack\b/i],
+];
+// "Built for Long Tail", "built for the Fe Builders Challenge".
+// The capitalised name matters: "built for night-market traders"
+// is an audience, not an event, and must not match.
+const BUILT_FOR_RE = /\b(?:built|made|created|submission|entry|entered)\s+for\s+(?:the\s+)?[A-Z0-9]/;
+const BUILT_FOR_EVENT_RE = /\b(?:built|made|created|submission|entry|entered)\s+for\b[^.\n]{0,80}\b(?:hackathon|challenge|fest|contest|track|devpost|superteam|bounty)\b/i;
+const ENTRY_RE = /\b(?:hackathon|developer\s+fest|challenge|contest|competition)\s+entry\b|\bentry\s+for\b/i;
+
+const DEPLOY_HOSTS = [
+  ['vercel.app', /(^|\.)vercel\.app$/i],
+  ['netlify.app', /(^|\.)netlify\.app$/i],
+  ['github.io', /(^|\.)github\.io$/i],
+  ['onrender.com', /(^|\.)onrender\.com$/i],
+  ['railway.app', /(^|\.)railway\.app$/i],
+  ['fly.dev', /(^|\.)fly\.dev$/i],
+  ['streamlit.app', /(^|\.)streamlit\.app$/i],
+  ['hf.space', /(^|\.)hf\.space$/i],
 ];
 
 export function hackathonSignals(repo) {
@@ -48,20 +76,115 @@ export function hackathonSignals(repo) {
     ...(Array.isArray(repo?.topics) ? repo.topics : []),
   ].join(' ');
   const found = [];
-  for (const [label, pattern] of HACKATHON_SIGNALS) {
+  for (const [label, pattern] of [...STRONG_WORDS, ...WEAK_WORDS]) {
     if (pattern.test(haystack)) found.push(label);
   }
-  // "hack" alone in a name like "lifehack" is weak; the word-boundary
-  // patterns above already require a separate word after splitting.
   return found;
 }
 
 const inYear = (iso, year) => typeof iso === 'string' && iso.startsWith(`${year}-`);
 const monthOf = (iso) => Number(iso.slice(5, 7));
 const cleanText = (v, max) => (typeof v === 'string' ? v.replaceAll('\u2014', '-').trim().slice(0, max) : '');
+const DAY_MS = 86_400_000;
 
-function repoView(repo, year) {
-  const signals = hackathonSignals(repo);
+function deployHost(url) {
+  if (typeof url !== 'string') return null;
+  try {
+    const host = new URL(url).hostname;
+    for (const [label, pattern] of DEPLOY_HOSTS) if (pattern.test(host)) return label;
+  } catch { /* not a URL */ }
+  return null;
+}
+
+export function scoreRepo(repo, { year = 2026, readme = '', fetchedAt = new Date().toISOString() } = {}) {
+  const reasons = [];
+  const signals = [];
+  let score = 0;
+  const add = (points, signal, reason) => {
+    score += points;
+    signals.push(signal);
+    reasons.push(reason);
+  };
+
+  if (repo?.fork === true) {
+    return { score: 0, tier: 'not detected', reasons: ['A fork, so not counted as your own build'], signals: [] };
+  }
+
+  const topics = Array.isArray(repo?.topics) ? repo.topics : [];
+  const nameText = `${repo?.name ?? ''} ${(repo?.name ?? '').replaceAll('-', ' ').replaceAll('_', ' ')}`;
+  const desc = repo?.description ?? '';
+
+  const topicHit = topics.find((t) => STRONG_WORDS.some(([, p]) => p.test(t)) || /^(hack|jam|sprint|challenge)$/i.test(t));
+  if (topicHit) add(45, `topic:${topicHit}`, `Topic says "${topicHit}"`);
+
+  let keywordPoints = 0;
+  for (const [label, pattern] of STRONG_WORDS) {
+    if (keywordPoints >= 45) break;
+    const pts = Math.min(40, 45 - keywordPoints);
+    if (pattern.test(nameText)) { add(pts, label, `Name says "${label}"`); keywordPoints += pts; }
+    else if (pattern.test(desc)) { add(pts, label, `Description says "${label}"`); keywordPoints += pts; }
+  }
+  if (keywordPoints === 0) {
+    for (const [label, pattern] of WEAK_WORDS) {
+      if (pattern.test(nameText) || pattern.test(desc)) {
+        add(15, label, `Name or description says "${label}"`);
+        keywordPoints += 15;
+        break;
+      }
+    }
+  }
+  if (BUILT_FOR_RE.test(desc) || BUILT_FOR_EVENT_RE.test(desc) || ENTRY_RE.test(desc)) {
+    add(35, 'built-for', 'Description says it was built or entered for an event');
+  }
+
+  if (readme) {
+    let readmePoints = 0;
+    const readmeAdd = (points, signal, reason) => {
+      if (readmePoints >= 55) return;
+      const capped = Math.min(points, 55 - readmePoints);
+      readmePoints += capped;
+      add(capped, signal, reason);
+    };
+    if (/\bhackathon\b/i.test(readme)) {
+      readmeAdd(40, 'readme:hackathon', 'README mentions a hackathon');
+    }
+    if (BUILT_FOR_RE.test(readme) || BUILT_FOR_EVENT_RE.test(readme)) {
+      readmeAdd(35, 'readme:built-for', 'README says what it was built for');
+    }
+    if (/submission\s+(brief|for|to)\b|devpost\.com|dorahacks|superteam\.fun\/earn|ethglobal/i.test(readme)) {
+      readmeAdd(30, 'readme:submission', 'README links a submission or event page');
+    }
+    if (/(demo\s+video|watch\s+the\s+(demo|video)|loom\.com|youtu\.be|youtube\.com\/watch)/i.test(readme)) {
+      readmeAdd(15, 'readme:demo', 'README links a demo video');
+    }
+    const readmeHost = (readme.match(/https?:\/\/[^\s)>\]]+/g) ?? []).map(deployHost).find(Boolean);
+    if (readmeHost && !deployHost(repo?.homepage)) {
+      readmeAdd(10, 'readme:live', `README links a live build on ${readmeHost}`);
+    }
+  }
+
+  const host = deployHost(repo?.homepage);
+  if (host) add(18, `host:${host}`, `Live on ${host}, where hackathon builds usually land`);
+  else if (repo?.homepage && desc) add(8, 'homepage', 'Has a live homepage and a description');
+
+  if (inYear(repo?.created_at, year) && repo?.pushed_at) {
+    const spanDays = Math.max(0, Math.round((Date.parse(repo.pushed_at) - Date.parse(repo.created_at)) / DAY_MS));
+    if (spanDays <= 3) add(14, 'burst', `Created and last pushed ${spanDays === 0 ? 'on the same day' : `${spanDays} day${spanDays === 1 ? '' : 's'} apart`} in ${year}`);
+    else if (spanDays <= 14) add(10, 'burst', `Created and last pushed ${spanDays} days apart in ${year}, a short burst`);
+    else if (spanDays <= 31) add(6, 'burst', `Created and last pushed inside one month in ${year}`);
+    const quietDays = Math.round((Date.parse(fetchedAt) - Date.parse(repo.pushed_at)) / DAY_MS);
+    if (spanDays <= 14 && quietDays >= 21) {
+      add(4, 'quiet', `Quiet for ${quietDays} days since, like a finished event build`);
+    }
+  }
+
+  score = Math.min(100, score);
+  const tier = score >= 45 ? 'likely' : score >= 25 ? 'possible' : 'not detected';
+  return { score, tier, reasons, signals };
+}
+
+function repoView(repo, year, readme, fetchedAt) {
+  const { score, tier, reasons, signals } = scoreRepo(repo, { year, readme, fetchedAt });
   return {
     name: cleanText(repo.name, 80),
     full_name: cleanText(repo.full_name, 120),
@@ -79,15 +202,38 @@ function repoView(repo, year) {
     created_in_year: inYear(repo.created_at, year),
     pushed_in_year: inYear(repo.pushed_at, year),
     hackathon_signals: signals,
-    detected_hackathon: signals.length > 0,
+    detection_score: score,
+    detection_tier: tier,
+    detection_reasons: reasons,
+    detected_hackathon: tier !== 'not detected',
   };
 }
 
-export function deriveGithubYear(user, repos, { year = 2026, fetchedAt = new Date().toISOString(), truncated = false } = {}) {
-  const views = repos.map((repo) => repoView(repo, year));
+export function entryFromRepoView(repo, year) {
+  return {
+    event_name: repo.name,
+    month: monthOf(repo.created_in_year ? repo.created_at : repo.pushed_at),
+    build: repo.description || `Public GitHub repo ${repo.name}, active in ${year}.`,
+    days_spent: 0,
+    result: 'Unknown, GitHub only',
+    still_live: Boolean(repo.homepage) && !repo.archived,
+    ...(repo.homepage && { live_url: repo.homepage }),
+    repo_url: repo.html_url,
+    source: 'github',
+    ...(repo.detected_hackathon
+      ? { gave_you: `Detected as a ${repo.detection_tier} hackathon build (score ${repo.detection_score}). Detected because: ${repo.detection_reasons.slice(0, 3).join('; ')}.` }
+      : {}),
+  };
+}
+
+export function deriveGithubYear(user, repos, { year = 2026, fetchedAt = new Date().toISOString(), truncated = false, readmes = {} } = {}) {
+  const readmeFor = (repo) => (readmes instanceof Map ? readmes.get(repo.full_name) : readmes[repo.full_name]) ?? '';
+  const views = repos.map((repo) => repoView(repo, year, readmeFor(repo), fetchedAt));
   const active = views.filter((r) => r.created_in_year || r.pushed_in_year);
   const created = views.filter((r) => r.created_in_year);
   const detected = active.filter((r) => r.detected_hackathon);
+  const likely = detected.filter((r) => r.detection_tier === 'likely');
+  const possible = detected.filter((r) => r.detection_tier === 'possible');
   const withHomepage = active.filter((r) => r.homepage);
   const stillLive = withHomepage.filter((r) => !r.archived);
 
@@ -112,24 +258,13 @@ export function deriveGithubYear(user, repos, { year = 2026, fetchedAt = new Dat
     .sort((a, b) => b.repos - a.repos || a.language.localeCompare(b.language));
 
   const byRecent = (a, b) => String(b.pushed_at).localeCompare(String(a.pushed_at));
-  // Prefilled entries: detected hackathon builds first, then other
-  // active 2026 repos, capped at the report limit of twelve.
-  const chosen = [...detected.sort(byRecent),
-    ...active.filter((r) => !r.detected_hackathon).sort(byRecent)].slice(0, 12);
-  const entries = chosen.map((repo) => ({
-    event_name: repo.name,
-    month: monthOf(repo.created_in_year ? repo.created_at : repo.pushed_at),
-    build: repo.description || `Public GitHub repo ${repo.name}, active in ${year}.`,
-    days_spent: 0,
-    result: 'Unknown, GitHub only',
-    still_live: Boolean(repo.homepage) && !repo.archived,
-    ...(repo.homepage && { live_url: repo.homepage }),
-    repo_url: repo.html_url,
-    source: 'github',
-    ...(repo.detected_hackathon
-      ? { gave_you: `Detected as a possible hackathon build from GitHub signals: ${repo.hackathon_signals.join(', ')}.` }
-      : {}),
-  }));
+  const byScore = (a, b) => b.detection_score - a.detection_score || byRecent(a, b);
+  // Prefilled entries: detected builds only, strongest first, capped
+  // at twelve. Random active repos are not dressed up as hackathon
+  // entries. Only when nothing is detected do recent active repos
+  // prefill, so the journey still works.
+  const chosen = (detected.length ? [...detected].sort(byScore) : [...active].sort(byRecent)).slice(0, 12);
+  const entries = chosen.map((repo) => entryFromRepoView(repo, year));
 
   return {
     source: 'GitHub public data',
@@ -153,6 +288,8 @@ export function deriveGithubYear(user, repos, { year = 2026, fetchedAt = new Dat
       created_in_year: created.length,
       pushed_in_year: views.filter((r) => r.pushed_in_year).length,
       detected_hackathon_builds: detected.length,
+      likely_hackathon_builds: likely.length,
+      possible_hackathon_builds: possible.length,
       with_live_homepage: withHomepage.length,
       still_live: stillLive.length,
       archived_active: active.filter((r) => r.archived).length,
@@ -162,13 +299,13 @@ export function deriveGithubYear(user, repos, { year = 2026, fetchedAt = new Dat
     },
     timeline,
     languages,
-    detected: detected.sort(byRecent).slice(0, 24),
+    detected: [...detected].sort(byScore).slice(0, 24),
     recent_active: [...active].sort(byRecent).slice(0, 24),
     entries,
     unknowns: ['result', 'prize', 'days_spent', 'money_spent'],
     limits: [
       'Public repos only. Private work is invisible here.',
-      'Hackathon detection is a keyword heuristic over repo name, description and topics. It is labelled detected, never certain.',
+      'Detection is a scored guess from topics, names, descriptions, README text, live links and build timing. Likely means strong signals. Possible means weak ones. Untick anything wrong.',
       'GitHub cannot see results, prizes, days or money. Those stay unknown until you add them.',
       'Commit counts are not fetched per repo, to stay inside GitHub rate limits.',
       ...(truncated ? ['Repo list was capped, so older repos may be missing from these counts.'] : []),
@@ -177,20 +314,27 @@ export function deriveGithubYear(user, repos, { year = 2026, fetchedAt = new Dat
 }
 
 const cache = new Map();
+const readmeCache = new Map();
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_REPOS = 300;
+const MAX_READMES = 15;
+const README_MAX_CHARS = 80_000;
 
-async function githubJson(fetchImpl, path, env) {
+function githubHeaders(env, accept = 'application/vnd.github+json') {
   const headers = {
-    Accept: 'application/vnd.github+json',
+    Accept: accept,
     'User-Agent': 'built-anyway',
     'X-GitHub-Api-Version': '2022-11-28',
   };
   if (env.GITHUB_TOKEN) headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
+  return headers;
+}
+
+async function githubJson(fetchImpl, path, env) {
   let response;
   try {
     response = await fetchImpl(`https://api.github.com${path}`, {
-      headers,
+      headers: githubHeaders(env),
       signal: AbortSignal.timeout(10_000),
     });
   } catch {
@@ -206,6 +350,46 @@ async function githubJson(fetchImpl, path, env) {
     throw new GithubError('github_unavailable', 502, 'GitHub returned an error just now. Try again in a minute.');
   }
   return response.json();
+}
+
+// READMEs for the most promising active repos only. Any failure
+// (no README, rate limit, timeout) means that repo is scored
+// without README signals. Detection degrades, it never blocks.
+export async function fetchReadmes(repos, { fetchImpl = fetch, env = process.env, now = Date.now(), year = 2026 } = {}) {
+  const fetchedAt = new Date(now).toISOString();
+  const candidates = repos
+    .filter((r) => r.fork !== true && (inYear(r.created_at, year) || inYear(r.pushed_at, year)))
+    .map((r) => ({ repo: r, pre: scoreRepo(r, { year, fetchedAt }).score }))
+    .sort((a, b) => b.pre - a.pre || String(b.repo.pushed_at).localeCompare(String(a.repo.pushed_at)))
+    .slice(0, MAX_READMES)
+    .map(({ repo }) => repo);
+
+  const readmes = new Map();
+  let index = 0;
+  async function worker() {
+    while (index < candidates.length) {
+      const repo = candidates[index];
+      index += 1;
+      const hit = readmeCache.get(repo.full_name);
+      if (hit && now - hit.at < CACHE_TTL_MS) {
+        if (hit.text) readmes.set(repo.full_name, hit.text);
+        continue;
+      }
+      let text = '';
+      try {
+        const response = await fetchImpl(
+          `https://api.github.com/repos/${repo.full_name}/readme`,
+          { headers: githubHeaders(env, 'application/vnd.github.raw+json'), signal: AbortSignal.timeout(6_000) },
+        );
+        if (response.ok) text = (await response.text()).slice(0, README_MAX_CHARS);
+      } catch { text = ''; }
+      if (readmeCache.size > 500) readmeCache.clear();
+      readmeCache.set(repo.full_name, { at: now, text });
+      if (text) readmes.set(repo.full_name, text);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(5, candidates.length) }, worker));
+  return readmes;
 }
 
 export async function fetchGithubYear(input, { fetchImpl = fetch, env = process.env, now = Date.now() } = {}) {
@@ -234,9 +418,12 @@ export async function fetchGithubYear(input, { fetchImpl = fetch, env = process.
     if (batch.length < 100) break;
     if (page === Math.ceil(MAX_REPOS / 100)) truncated = (user.public_repos ?? 0) > repos.length;
   }
-  const data = deriveGithubYear(user, repos.slice(0, MAX_REPOS), {
+  const sliced = repos.slice(0, MAX_REPOS);
+  const readmes = await fetchReadmes(sliced, { fetchImpl, env, now });
+  const data = deriveGithubYear(user, sliced, {
     fetchedAt: new Date(now).toISOString(),
     truncated,
+    readmes,
   });
   if (cache.size > 200) cache.clear();
   cache.set(key, { at: now, data });

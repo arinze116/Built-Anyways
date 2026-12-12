@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Built Anyway | Your hackathon year, autopsied</title>
-<meta name="description" content="Built Anyway turns a year of hackathon wins, losses, and unfinished builds into an honest report on what the work is worth now.">
+<title>Built Anyway | Your hackathon year, opened up</title>
+<meta name="description" content="Paste your GitHub username. Built Anyway finds your likely hackathon builds, shows why it picked each one, and writes an honest report on what the year was worth.">
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -12,11 +12,10 @@
 <header class="topbar">
   <a class="brand" href="#home">Built Anyway</a>
   <nav aria-label="Main">
-    <a href="#home">Home</a>
-    <a href="#home">GitHub year</a>
-    <a href="#year">Edit entries</a>
+    <a href="#home">Start</a>
+    <a href="#sample">Sample report</a>
+    <a href="#year">Add by hand</a>
     <a href="#next-bet">Next bet</a>
-    <a href="#sample">Sample</a>
   </nav>
 </header>
 <main id="main">
@@ -24,101 +23,116 @@
     <div class="hero">
       <div class="hero-grid">
         <div>
-          <p class="kicker">Netlify Unwrapped · Year in Review</p>
-          <h1>Your hackathon year, autopsied.</h1>
-          <p class="lede">Paste your GitHub username. Built Anyway reads your public 2026 repos, detects the likely hackathon builds, and turns the year into an honest report on what the work is worth now and what to salvage.</p>
+          <p class="kicker">2026 · Wrapped like a case file</p>
+          <h1>You entered. You built. Some of it lost.</h1>
+          <p class="lede">Paste your GitHub username. We read your public 2026 repos, pick out the likely hackathon builds, and show our working for every pick. Then you get the honest report: what the year cost, what is still standing, and what to do with the remains.</p>
           <form id="github-form" class="github-form" novalidate>
-            <label for="github-username">GitHub username</label>
+            <label for="github-username">Your GitHub username</label>
             <div class="github-row">
               <span class="github-prefix" aria-hidden="true">github.com/</span>
               <input id="github-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="arinze116" required>
-              <button type="submit" id="github-go" class="btn btn-stamp">Autopsy my year</button>
+              <button type="submit" id="github-go" class="btn btn-stamp">Open my year</button>
             </div>
             <p id="github-error" class="error" role="alert" hidden></p>
             <p id="github-status" class="note github-status" aria-live="polite" hidden></p>
           </form>
           <div class="hero-actions">
-            <a class="btn btn-ghost" href="#sample">See a sample report</a>
-            <a class="btn btn-ghost" href="#year">Add entries by hand</a>
+            <a class="btn btn-ghost" href="#sample">Read the sample first</a>
+            <a class="btn btn-ghost" href="#year">No GitHub? Add by hand</a>
           </div>
-          <p class="primitive-note">The autopsy is written through Netlify AI Gateway. Every number is computed in code, never invented by the model. Saved reports live in Netlify Database. No login, free to use.</p>
+          <p class="primitive-note">Public repos only. No login. Every number is counted in code, never made up by the model. The writing runs through Netlify AI Gateway. Saved reports live in Netlify Database.</p>
         </div>
         <div class="scene" aria-hidden="true">
           <div class="stack" id="hero-stack">
             <div class="sheet sheet-back2"></div>
             <div class="sheet sheet-back1"></div>
             <div class="sheet sheet-front">
-              <span class="file-tab">Case file · 2026</span>
-              <p class="file-meta">Hackathon Autopsy report</p>
-              <h3>What the year was worth</h3>
-              <div class="lines"><i></i><i></i><i></i><i></i></div>
+              <span class="file-tab">Sample · 2026</span>
+              <p class="file-meta">One builder, opened up</p>
+              <p class="sheet-big">6</p>
+              <p class="sheet-label">events entered, 4 submitted</p>
+              <div class="sheet-bars"><i style="width:82%"></i><i style="width:54%"></i><i style="width:67%"></i></div>
+              <p class="sheet-foot">17.5 days spent · 3 builds still live</p>
             </div>
-            <div class="chip chip-days"><b>17.5</b><span>days spent</span></div>
-            <div class="chip chip-live"><b>4</b><span>still live</span></div>
+            <div class="chip chip-days"><b>2</b><span>placed or won</span></div>
+            <div class="chip chip-live"><b>3</b><span>still live</span></div>
             <p class="float-stamp">Lost some, kept plenty</p>
           </div>
         </div>
       </div>
     </div>
+
+    <div class="story-strip" aria-label="How it works in three facts">
+      <article class="fact fact-sage"><p class="fact-big">1</p><h2>One username in</h2><p>No forms first. Your public repos tell most of the story on their own.</p></article>
+      <article class="fact fact-sand"><p class="fact-big">0</p><h2>Numbers invented</h2><p>Totals are counted in code. If GitHub cannot see it, it stays marked unknown.</p></article>
+      <article class="fact fact-sky"><p class="fact-big">?</p><h2>Every pick explained</h2><p>Each detected build says why it was picked. Wrong pick? Untick it.</p></article>
+    </div>
+
     <div class="paper home-points">
-      <h2>What you get</h2>
+      <p class="kicker kicker-dark">What lands in your hands</p>
+      <h2>Four things, no padding</h2>
       <ol class="points">
-        <li><strong>The honest totals.</strong> Entries, submissions, placements, days, money in, money out, builds still live.</li>
-        <li><strong>The pattern.</strong> What kept repeating, shown with evidence from your own entries.</li>
-        <li><strong>The salvage plan.</strong> Keep alive, turn into client proof, archive with pride, or kill it kindly.</li>
-        <li><strong>The next bet.</strong> Expected value with the working shown, before you enter the next one.</li>
+        <li><strong>The totals.</strong> Entered, submitted, placed, days, money in, money out, builds still live.</li>
+        <li><strong>The pattern.</strong> The thing you kept doing, backed by your own entries, not vibes.</li>
+        <li><strong>The salvage calls.</strong> Keep alive, turn into client proof, archive with pride, or kill it kindly.</li>
+        <li><strong>The next bet, priced.</strong> Expected value with the working shown, before you enter again.</li>
       </ol>
+      <p class="note">Detection is a scored guess, not a fact. Likely means strong signals, like a README that names the event. Possible means weak ones, like a live link and a short build burst. You make the final call on every build.</p>
     </div>
   </section>
 
-  <section id="view-github" class="view paper" hidden>
-    <div id="github-body"></div>
-    <p id="github-run-error" class="error" role="alert" hidden></p>
-    <p id="github-run-status" class="note" aria-live="polite" hidden></p>
-    <div class="row-actions">
-      <button type="button" id="github-autopsy" class="btn btn-stamp">Autopsy this GitHub year</button>
-      <button type="button" id="github-edit" class="btn btn-plain">Add what GitHub cannot see</button>
-      <a class="btn btn-plain" href="#home">Different username</a>
+  <section id="view-github" class="view" hidden>
+    <div class="paper paper-wide">
+      <div id="github-body"></div>
+      <p id="github-run-error" class="error" role="alert" hidden></p>
+      <p id="github-run-status" class="note loading-note" aria-live="polite" hidden></p>
+      <div class="row-actions sticky-actions">
+        <button type="button" id="github-autopsy" class="btn btn-stamp">Write my report</button>
+        <button type="button" id="github-edit" class="btn btn-plain">Add results, days and money</button>
+        <a class="btn btn-plain" href="#home">Different username</a>
+      </div>
+      <p class="note">GitHub cannot see results, prizes, days or money. Write the report now and those stay unknown, or add them first and get the full totals.</p>
     </div>
-    <p class="note">Results, prizes, days and money are not on GitHub. Run now and they stay marked unknown, or add them first for the full honest totals.</p>
   </section>
 
-  <section id="view-year" class="view paper" hidden>
+  <section id="view-year" class="view paper paper-wide" hidden>
+    <p class="kicker kicker-dark">The editor</p>
     <h2>Add what GitHub cannot see</h2>
-    <p>These entries came from your public GitHub repos, or add them by hand. Correct the result, prize, days and money where you know them. One to twelve entries. Drafts save in this browser as you type.</p>
+    <p class="lede-dark">Results, prizes, days, money, lessons. Fix anything detection got wrong. One to twelve entries. Your draft saves in this browser as you type, so you can leave and come back.</p>
     <div class="row-actions">
-      <button type="button" id="load-sample" class="btn btn-plain">Load sample year</button>
+      <button type="button" id="load-sample" class="btn btn-plain">Load the sample year</button>
       <button type="button" id="add-entry" class="btn btn-plain">Add an entry</button>
     </div>
     <p id="year-error" class="error" role="alert" hidden></p>
     <div id="entries"></div>
     <div class="running" aria-live="polite">
-      <h3>Running totals, computed in code</h3>
+      <h3>Running totals, counted in code</h3>
       <p id="running-totals">No entries yet.</p>
     </div>
     <button type="button" id="to-totals" class="btn btn-stamp">Check the totals</button>
   </section>
 
-  <section id="view-totals" class="view paper" hidden>
+  <section id="view-totals" class="view paper paper-wide" hidden>
+    <p class="kicker kicker-dark">Before the writing starts</p>
     <h2>Check the totals</h2>
-    <p>These numbers are computed in code from your entries. The model gets them as facts and cannot change them. Fix anything that looks wrong before the autopsy runs.</p>
+    <p class="lede-dark">These numbers are counted in code from your entries. The model gets them as facts and cannot change them. Anything look wrong? Go back and fix it now.</p>
     <div id="totals-grid" class="totals-grid"></div>
     <p id="totals-note" class="note"></p>
     <p id="run-error" class="error" role="alert" hidden></p>
-    <p id="run-status" class="note" aria-live="polite" hidden></p>
+    <p id="run-status" class="note loading-note" aria-live="polite" hidden></p>
     <div class="row-actions">
       <a class="btn btn-plain" href="#year">Back to entries</a>
-      <button type="button" id="run-autopsy" class="btn btn-stamp">Run the autopsy</button>
+      <button type="button" id="run-autopsy" class="btn btn-stamp">Write the report</button>
     </div>
   </section>
 
-  <section id="view-report" class="view paper report" hidden>
+  <section id="view-report" class="view paper paper-wide report" hidden>
     <div id="report-body"></div>
     <div id="report-actions" class="report-actions">
-      <h3>Keep it</h3>
-      <p id="save-note" class="note">Saving stores this report in Netlify Database and gives you a shareable link. Anyone with the link can open it. No account, no email.</p>
+      <h3>Keep it, share it</h3>
+      <p id="save-note" class="note">Saving puts this report in Netlify Database and gives you a link. Anyone with the link can open it. No account, no email. You get a delete token, shown once.</p>
       <div class="row-actions">
-        <button type="button" id="save-report" class="btn btn-stamp">Save and get shareable link</button>
+        <button type="button" id="save-report" class="btn btn-stamp">Save and get my link</button>
         <button type="button" id="copy-bullets" class="btn btn-plain">Copy proof bullets</button>
         <button type="button" id="copy-rule" class="btn btn-plain">Copy my one rule</button>
         <button type="button" id="copy-share" class="btn btn-plain">Copy share post</button>
@@ -130,29 +144,30 @@
     </div>
   </section>
 
-  <section id="view-next-bet" class="view paper" hidden>
+  <section id="view-next-bet" class="view paper paper-wide" hidden>
+    <p class="kicker kicker-dark">Before you enter again</p>
     <h2>Price the next bet</h2>
-    <p>Expected value with the working shown. Real prizes are uneven and fields are not random, so this prices the bet roughly. It does not forecast a win.</p>
+    <p class="lede-dark">Prizes are uneven and fields are not random, so this is a rough price, not a forecast. It answers one question: is this room worth your days?</p>
     <div class="row-actions">
-      <button type="button" class="btn btn-plain preset" data-preset="small">Example: small niche event</button>
-      <button type="button" class="btn btn-plain preset" data-preset="huge">Example: huge open event</button>
+      <button type="button" class="btn btn-plain preset" data-preset="small">Try a small niche event</button>
+      <button type="button" class="btn btn-plain preset" data-preset="huge">Try a huge open event</button>
     </div>
-    <p class="note">Presets are examples, not live event data.</p>
+    <p class="note">Both presets are made-up examples, not live event data.</p>
     <form id="ev-form" novalidate>
       <div class="grid2">
-        <label>Event name <input name="event_name" maxlength="80" autocomplete="off"></label>
+        <label>Event name <input name="event_name" maxlength="80" autocomplete="off" placeholder="Name it, or leave blank"></label>
         <label>Currency
           <select name="currency"><option>USD</option><option>NGN</option></select>
         </label>
-        <label>Total prize pool <input name="prize_pool" type="number" min="0" step="any" required></label>
-        <label>Number of prizes <input name="prizes" type="number" min="1" step="1" required></label>
-        <label>Expected entrants or teams <input name="entrants" type="number" min="1" step="1" required></label>
-        <label>Days it will cost you <input name="days" type="number" min="0.5" step="0.5" required></label>
-        <label>Entry cost, if any <input name="entry_cost" type="number" min="0" step="any" value="0"></label>
-        <label>Value of one day of your time, optional <input name="day_value" type="number" min="0" step="any" placeholder="Leave blank to keep time in days"></label>
+        <label>Total prize pool <input name="prize_pool" type="number" min="0" step="any" required inputmode="decimal"></label>
+        <label>Number of prizes <input name="prizes" type="number" min="1" step="1" required inputmode="numeric"></label>
+        <label>Expected entrants or teams <input name="entrants" type="number" min="1" step="1" required inputmode="numeric"></label>
+        <label>Days it will cost you <input name="days" type="number" min="0.5" step="0.5" required inputmode="decimal"></label>
+        <label>Entry cost, if any <input name="entry_cost" type="number" min="0" step="any" value="0" inputmode="decimal"></label>
+        <label>Value of one day of your time, optional <input name="day_value" type="number" min="0" step="any" placeholder="Blank keeps time in days" inputmode="decimal"></label>
       </div>
-      <label class="check"><input type="checkbox" name="free_to_build"> Is it free to build?</label>
-      <label class="check"><input type="checkbox" name="worth_if_loses"> Is the build worth having if it wins nothing?</label>
+      <label class="check"><input type="checkbox" name="free_to_build"> Free to build, no stakes or bonds?</label>
+      <label class="check"><input type="checkbox" name="worth_if_loses"> Worth having even if it wins nothing?</label>
       <p id="ev-error" class="error" role="alert" hidden></p>
       <button type="submit" class="btn btn-stamp">Price it</button>
     </form>
@@ -160,7 +175,7 @@
   </section>
 </main>
 <footer class="footer">
-  <p>Built Anyway · Hackathon Autopsy report · Written through Netlify AI Gateway, numbers computed in code, saved reports in Netlify Database.</p>
+  <p><strong>Built Anyway.</strong> Your hackathon year, opened up. Writing through Netlify AI Gateway, numbers counted in code, saved reports in Netlify Database. Built for Netlify Unwrapped, Year in Review.</p>
 </footer>
 <script src="/app.js" defer></script>
 </body>
