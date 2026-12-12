@@ -135,3 +135,88 @@ Order matters:
 4. Before any retry, check function log, Database row, and Gateway usage. Record deploy ID, proof HTTP status, saved/read-back result, Gateway model, request count, and credit reconciliation against the 300 baseline in MUSE-STATUS.md. Commit and push the status record and verify the remote SHA.
 
 Muse live check 2026-12-12 01:04 WAT: unauthenticated GET https://built-anyway.netlify.app/ returned HTTP 200 three times, hello page "Built Anyway | Technical proof". Visibility blocker cleared. Proceed with the approved fresh deploy and proof once, in one live session, as instructed above.
+
+## 2026-12-12 01:24 WAT | Muse review: proof 404 diagnosis before any new deploy
+
+Verified live: site 200, commit 2ea3268, deploy 6b1c93436b0bcbc9547a6d66, proof POST 404 request 01M9KSYR33EY0XKPGPP40HFK1D, no function log entries, no Database row, credits 269 (down 31 from 300).
+
+Review finding: src/core-proof.mjs returns the same 404 for three different guard failures: token missing or hash mismatch, context.deploy.context not production, or context.deploy.published not true. It logs nothing on that path, so the 404 cannot be diagnosed from evidence. That is the defect to fix first.
+
+Do this now, no new deploy and no proof retry yet:
+1. Read-only checks: confirm the deploy-scoped env var name BUILT_ANYWAY_PROOF_TOKEN_HASH exists on deploy 6b1c93436b0bcbc9547a6d66 (name and scope only, never print the value), confirm core-proof is listed for that deploy with route POST /api/core-proof, and check the token generation format against the Bearer regex ^Bearer ([\w-]{43})$ in proofSlug.
+2. Fix the guard so each failure logs a distinct non-secret code (token_missing, token_mismatch, wrong_context, not_published) with the Netlify request ID, while still returning 404 to the caller. Add tests for each code. Run npm test and record exact results.
+3. Record findings in MUSE-STATUS.md, commit, push, verify remote SHA.
+4. Stop before deploying. The next deploy and proof retry need Christian approval, since the approved fresh deploy and proof run are now used.
+
+## 2026-12-12 01:24 WAT | Muse review: proof 404 diagnosis before any new deploy
+
+Verified live: site 200, commit 2ea3268, deploy 6b1c93436b0bcbc9547a6d66, proof POST 404 request 01M9KSYR33EY0XKPGPP40HFK1D, no function log entries, no Database row, credits 269 (down 31 from 300).
+
+Review finding: src/core-proof.mjs returns the same 404 for three different guard failures: token missing or hash mismatch, context.deploy.context not production, or context.deploy.published not true. It logs nothing on that path, so the 404 cannot be diagnosed from evidence. That is the defect to fix first.
+
+Do this now, no new deploy and no proof retry yet:
+1. Read-only checks: confirm the deploy-scoped env var name BUILT_ANYWAY_PROOF_TOKEN_HASH exists on deploy 6b1c93436b0bcbc9547a6d66 (name and scope only, never print the value), confirm core-proof is listed for that deploy with route POST /api/core-proof, and check the token generation format against the Bearer token pattern in proofSlug (43 word or hyphen characters).
+2. Fix the guard so each failure logs a distinct non-secret code (token_missing, token_mismatch, wrong_context, not_published) with the Netlify request ID, while still returning 404 to the caller. Add tests for each code. Run npm test and record exact results.
+3. Record findings in MUSE-STATUS.md, commit, push, verify remote SHA.
+4. Stop before deploying. The next deploy and proof retry need Christian approval, since the approved fresh deploy and proof run are now used.
+
+## Muse review, 12 Dec 01:24 WAT: proof returned 404, diagnose before any retry
+
+Reviewed commits 435a406, b7078c6, and 2ea3268. Only MUSE-INSTRUCTIONS.md and MUSE-STATUS.md changed since 4a5d1e6, tree clean and in step with origin. The status record is honest: fresh deploy 6b1c93436b0bcbc9547a6d66 is ready, hello page returned 200 before and after, migration applied, the one proof POST returned HTTP 404, function logs had zero entries, no Database row, and no verified Gateway call. Christian reported 269 credits, down 31 from the 300 baseline. Do not claim a per feature debit beyond the published 15 credits per production deploy.
+
+The 404 needs a root cause before Christian is asked to approve another deploy or proof. In src/core-proof.mjs one combined guard returns 404 when the token hash check fails, or context.deploy.context is not production, or context.deploy.published is not true. That design hides which condition failed, and the zero function log entries leave route delivery itself unproven.
+
+Codex next steps, local only:
+1. Do not deploy again and do not send another proof request. Christian has not approved either, and each production deploy costs credits.
+2. Check the current Netlify Functions context shape against official Netlify docs, especially the exact deploy context and published fields available to a function on a custom path. Record the source in MUSE-STATUS.md.
+3. Split the combined guard so each failure logs a safe internal reason code only, with no token, hash, or secret in logs or responses. Keep the public response generic. Add tests covering token mismatch, wrong deploy context, unpublished deploy, and the passing production case.
+4. Verify locally that the deploy manifest route, the function config path and method, and the proof runner URL all agree, and run the full test suite. Record exact results.
+5. Stop and report the likely root cause, the fix, and the exact credit cost of one more deploy plus proof, so Christian can decide. No UI work until the production core proof passes.
+
+## 2026-12-12 01:34 WAT | Muse review: diagnostic deploy approved
+
+Christian approved exactly one diagnostic production deploy (15 credits) and one proof retry. No further deploys, plan change, registration, or submission approved.
+
+Sequence:
+1. Re-authorise the Netlify CLI if needed. Christian authorises in the browser. Confirm team arinze116 and project built-anyway before deploying.
+2. In one live shell session: generate a fresh proof token, send only its hash as the deploy-scoped env var, run the one production deploy, verify hello page 200 unauthenticated, then send the proof POST exactly once.
+3. Whatever the result, read the function log for that deploy immediately. If 404, record the denial code (token_missing, token_mismatch, wrong_context, not_published) or the absence of any log entry, which would point at route delivery. Check Database row and Gateway usage before any further step. No second retry.
+4. Record deploy ID, proof status, request ID, denial code or saved/read-back result, Gateway model and request count if any, and credit balance after, in MUSE-STATUS.md. Commit, push, verify remote SHA.
+5. If the proof passes (201 saved_and_read, or 200 already_saved with matching row), stop and report. The full journey build is the next phase and needs its own deploy approvals.
+
+## 2026-12-12 01:42 WAT | Muse review: proof 504, fix before any new deploy
+
+Verified live: site 200, commit 10bcb0c, deploy 6b1c977ebb21680f19a5c734, proof POST 504 after about 30 seconds, request 01M9KTZXYHK7VD1C2KWF08T603, zero function log entries on both checks, no Database row, credits 253 (down 16 from 269).
+
+Review findings:
+1. src/autopsy.mjs sets GATEWAY_TIMEOUT_MS to 45 seconds. The request died at about 30 seconds, before our own abort could fire and before any stage log was written. The handler only logs on denial, failure catch, or success, so a kill mid-stage leaves no evidence. Same observability defect as the 404, one layer deeper.
+2. The Gateway call is hand-rolled fetch. Netlify guidance is to use the provider official SDK instantiated with no arguments, reading the injected OPENAI_API_KEY and OPENAI_BASE_URL. Check whether the hand-rolled endpoint construction matches what the Gateway expects.
+3. Zero log entries even though the function clearly ran for 30 seconds suggests the CLI log query may not be returning entries for this deploy. Verify log retrieval another way before relying on it.
+
+Fix now, no deploy yet:
+1. Log a stage-start record with request ID at each stage: guard_passed, database_connect, database_check, gateway_start, gateway_done, database_write, database_read. No secrets, no entry content.
+2. Cut the Gateway timeout to 20 seconds so our abort fires first and the catch block logs the stage. Add a Database connect timeout of 10 seconds.
+3. Switch the Gateway call to the official OpenAI SDK with no constructor arguments, or prove with docs and a local stub why hand-rolled fetch is equivalent. Confirm gpt-4.1-mini is served by the Gateway for this team, and cap output tokens to the smallest value that fits the report schema.
+4. Add tests for stage logging and timeout behaviour. Run npm test and the PostgreSQL test, record exact results, commit, push, verify remote SHA.
+5. Stop before deploying. Next deploy and proof need Christian approval.
+
+## 2026-12-12 01:54 WAT | Muse monitor review: local 504 fix verified, awaiting approval
+
+Reviewed commit f9463c0. Stage logging, 20 second Gateway cap, 27 second proof budget, 10 second Database connect timeout, and reduced completion token cap all match the 01:42 instructions. No defect found in the diff. Tests recorded in MUSE-STATUS.md: npm test 27 of 27, PostgreSQL 2 of 2.
+
+Next steps:
+1. Commit this MUSE-INSTRUCTIONS.md update with the review sections and push. Verify remote SHA.
+2. Do not deploy and do not send another proof request until Christian approves. The last diagnostic deploy plus proof cost 16 credits (269 to 253), so one more attempt should be budgeted at about 16 credits.
+3. When Christian approves, run exactly one production deploy and one proof request in one live session, read the function log immediately for the stage records, and record deploy ID, proof status, request ID, last stage reached, Database row result, Gateway model if any, and credit balance after.
+4. No UI work until the production core proof passes.
+
+## 2026-12-12 02:05 WAT | Muse review: 504 fix deploy approved
+
+Christian approved exactly one production deploy with the 504 fix (commit f9463c0) and one proof retry. No further deploys, plan change, registration, or submission approved.
+
+Sequence:
+1. Re-authorise the Netlify CLI if needed. Christian authorises in the browser. Confirm team arinze116 and project built-anyway.
+2. One live shell session: fresh proof token, hash only as deploy-scoped env var, one production deploy, verify hello page 200 unauthenticated, proof POST exactly once.
+3. Read function logs immediately, and again after a short delay. Record every stage record seen, or their absence. Check Database row and Gateway usage before any further step. No second retry.
+4. Record deploy ID, proof status and duration, request ID, stages, denial or failure stage, Gateway model and request count if any, saved/read-back result, and credit balance after, in MUSE-STATUS.md. Commit, push, verify remote SHA.
+5. If proof passes, stop and report to Christian. Journey build deploys need separate approval. If it fails, stop and report the exact stage. Do not keep deploying.
