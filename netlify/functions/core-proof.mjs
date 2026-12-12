@@ -4,8 +4,16 @@ import { makeCoreProof } from "../../src/core-proof.mjs";
 
 let database;
 
+function openDatabase() {
+  if (!database) {
+    database = getDatabase();
+    database.pool.options.connectionTimeoutMillis = 10_000;
+  }
+  return database;
+}
+
 export default makeCoreProof({
-  openDatabase: () => (database ??= getDatabase()),
+  openDatabase,
   generateReport: runAutopsy,
 });
 

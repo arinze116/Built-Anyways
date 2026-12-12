@@ -1,6 +1,9 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { computeTotals, sampleEntries } from "./year.mjs";
 
+const PROOF_TIMEOUT_MS = 27_000;
+const DATABASE_QUERY_TIMEOUT_MS = 5_000;
+
 const readReport = `SELECT slug, created_at, totals_json, report_json
 FROM reports
 WHERE slug = $1`;
@@ -42,7 +45,7 @@ function errorEvidence(error) {
   const code = error?.code;
   const issue = error?.issue;
   return {
-    ...(typeof code === "string" && /^(gateway_[a-z_]+|invalid_report|[0-9A-Z]{5})$/.test(code)
+    ...(typeof code === "string" && /^(gateway_[a-z_]+|invalid_report|proof_timeout|[0-9A-Z]{5})$/.test(code)
       && { code }),
     ...(code === "invalid_report" && typeof issue === "string" && /^[a-z_]{1,40}$/.test(issue) && { issue }),
     ...(Number.isInteger(status) && status >= 400 && status <= 599 && { provider_status: status }),
@@ -72,56 +75,79 @@ export function makeCoreProof({ openDatabase, generateReport, env = process.env,
     if (context?.deploy?.context !== "production") return denyProof("wrong_context");
     if (context.deploy.published !== true) return denyProof("not_published");
 
-    let stage = "database_connect";
+    const deadline = performance.now() + PROOF_TIMEOUT_MS;
+    let stage;
     let client;
     let inTransaction = false;
     let releaseWithError = false;
-    try {
-      client = await openDatabase().pool.connect();
-      await client.query("BEGIN");
-      inTransaction = true;
-      await client.query("SET LOCAL statement_timeout = '5s'");
-      await client.query("SET LOCAL idle_in_transaction_session_timeout = '55s'");
+    function startStage(name) {
+      stage = name;
+      log({ event: "core_proof_stage", request_id: requestId, stage });
+    }
+    function remainingTime() {
+      const remaining = Math.floor(deadline - performance.now());
+      if (remaining <= 0) {
+        throw Object.assign(new Error("The proof ran out of time."), { code: "proof_timeout" });
+      }
+      return remaining;
+    }
+    function query(text, values) {
+      return client.query({ text, values, query_timeout: Math.min(DATABASE_QUERY_TIMEOUT_MS, remainingTime()) });
+    }
 
-      stage = "database_check";
-      const lock = await client.query(
+    try {
+      startStage("guard_passed");
+      startStage("database_connect");
+      client = await openDatabase().pool.connect();
+      startStage("database_check");
+      inTransaction = true;
+      await query("BEGIN");
+      await query("SET LOCAL statement_timeout = '5s'");
+      await query("SET LOCAL idle_in_transaction_session_timeout = '25s'");
+
+      const lock = await query(
         "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS acquired",
         [slug],
       );
       if (!lock.rows[0].acquired) {
         return json({ error: "The proof is already running." }, 409);
       }
-      const prior = await client.query(readReport, [slug]);
+      const prior = await query(readReport, [slug]);
       if (prior.rows.length) return json(savedProof(prior.rows[0], "already_saved"), 200);
 
-      stage = "gateway";
+      startStage("gateway_start");
       const totals = computeTotals(sampleEntries);
-      const { report, gateway } = await generateReport({ entries: sampleEntries, totals });
+      const { report, gateway } = await generateReport(
+        { entries: sampleEntries, totals },
+        { timeoutMs: remainingTime() },
+      );
+      startStage("gateway_done");
 
-      stage = "database_write";
-      await client.query(insertReport, [
+      startStage("database_write");
+      await query(insertReport, [
         slug,
         JSON.stringify(sampleEntries),
         JSON.stringify(totals),
         JSON.stringify(report),
         sha256(randomBytes(32)),
       ]);
-      await client.query("COMMIT");
+      await query("COMMIT");
       inTransaction = false;
 
-      stage = "database_read";
-      const { rows: [stored] } = await client.query(readReport, [slug]);
+      startStage("database_read");
+      const { rows: [stored] } = await query(readReport, [slug]);
       if (!stored) throw new Error("Saved proof could not be read.");
-      log({ event: "core_proof_saved_and_read", request_id: requestId, gateway, slug });
+      log({ event: "core_proof_saved_and_read", request_id: requestId, gateway });
       return json(savedProof(stored, "saved_and_read", gateway), 201);
     } catch (error) {
+      releaseWithError = !inTransaction;
       log({ event: "core_proof_failed", request_id: requestId, stage, ...errorEvidence(error) });
-      const service = stage === "gateway" ? "AI Gateway" : "Netlify Database";
+      const service = stage === "gateway_start" ? "AI Gateway" : "Netlify Database";
       return json({ error: `${service} could not finish the proof. Check the function log before retrying.` }, 503);
     } finally {
       if (inTransaction) {
         try {
-          await client.query("ROLLBACK");
+          await query("ROLLBACK");
         } catch {
           releaseWithError = true;
         }

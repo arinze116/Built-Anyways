@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runAutopsy } from '../src/autopsy.mjs';
+import { computeTotals, sampleEntries } from '../src/year.mjs';
 
 const entries = [{
   event_name: 'Patch Night',
@@ -78,6 +79,8 @@ test('R-GATEWAY-IDENTITY sends a strict report request through Netlify and retur
     calls += 1;
     assert.equal(String(url), 'https://gateway.example.test/v1/chat/completions');
     assert.equal(options.headers.Authorization, `Bearer ${env.NETLIFY_AI_GATEWAY_KEY}`);
+    assert.equal(options.headers['Content-Type'], 'application/json');
+    assert.equal(options.method, 'POST');
     assert.equal(options.redirect, 'error');
     const body = JSON.parse(options.body);
     assert.equal(body.model, 'gpt-4.1-mini');
@@ -100,6 +103,22 @@ test('R-GATEWAY-IDENTITY sends a strict report request through Netlify and retur
     attempts: 1,
     usage: { inputTokens: 70, outputTokens: 42, totalTokens: 112 },
   });
+});
+
+test('R-GATEWAY-IDENTITY matches the REST route with a prefixed base and adds v1 exactly once', async () => {
+  for (const base of ['https://gateway.example.test/openai', 'https://gateway.example.test/openai/v1/']) {
+    let sent;
+    await runAutopsy({ entries, totals }, {
+      env: { ...env, OPENAI_BASE_URL: base, OPENAI_API_KEY: 'unrelated-test-key' },
+      fetchImpl: async (url, options) => {
+        sent = new Request(url, options);
+        return completion(JSON.stringify(sampleReport()));
+      },
+    });
+    assert.equal(sent.url, 'https://gateway.example.test/openai/v1/chat/completions');
+    assert.equal(sent.headers.get('authorization'), `Bearer ${env.NETLIFY_AI_GATEWAY_KEY}`);
+    assert.equal((await sent.json()).response_format.json_schema.strict, true);
+  }
 });
 
 test('R-GATEWAY-IDENTITY stops before fetching if the configured provider is outside the injected gateway origin', async () => {
@@ -224,6 +243,27 @@ test('R-GATEWAY-TIMEOUT aborts a slow request within the configured budget witho
   assert.equal(error.code, 'gateway_unavailable');
 });
 
+test('R-GATEWAY-TIMEOUT gives validation repair and streamed bodies one twenty-second deadline', async (t) => {
+  const deadline = new AbortController();
+  const timer = t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+  const attemptSignals = [];
+  const fetchImpl = async (_url, { signal }) => {
+    attemptSignals.push(signal);
+    if (attemptSignals.length === 1) return completion('malformed report');
+    return new Response(new ReadableStream({
+      start(controller) {
+        signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+      },
+      pull() { deadline.abort(); },
+    }));
+  };
+  await assert.rejects(runAutopsy({ entries, totals }, { env, fetchImpl }), {
+    code: 'gateway_unavailable',
+  });
+  assert.deepEqual(attemptSignals, [deadline.signal, deadline.signal]);
+  assert.deepEqual(timer.mock.calls.map(({ arguments: args }) => args), [[20_000]]);
+});
+
 test('R-GATEWAY-CAP rejects a provider envelope larger than the response byte budget', async () => {
   let calls = 0;
   const fetchImpl = async () => {
@@ -232,4 +272,43 @@ test('R-GATEWAY-CAP rejects a provider envelope larger than the response byte bu
   };
   await assert.rejects(runAutopsy({ entries, totals }, { env, fetchImpl }), { code: 'invalid_report' });
   assert.equal(calls, 2);
+});
+
+function reportForProof(proofEntries) {
+  const report = sampleReport();
+  const ending = ' Your next event should start with a clear use for the work after the deadline. A simple demo with ordinary data will also tell you which parts can survive on their own.';
+  report.chapters = report.chapters.map(({ title, body }) => ({ title, body: body + ending }));
+  report.patterns = proofEntries.slice(0, 4).map(({ event_name, build }) => ({
+    title: 'Start with a task that matters',
+    finding: 'The build had a workflow you could try away from the event.',
+    evidence: [`${event_name}: Build: ${build}`],
+    cost: 'Time spent making a demo took time away from testing the workflow.',
+  }));
+  report.salvage = proofEntries.map(({ event_name }) => ({
+    event_name,
+    call: 'Kill it kindly',
+    reason: 'The work can inform a smaller experiment after this event.',
+    next_action: 'Write a short note about the first test you would run (30 minutes)',
+    keep_this: 'The build notes and the first test idea.',
+  }));
+  return report;
+}
+
+test('R-GATEWAY-CAP budgets a complete report for six and twelve salvage rows', async () => {
+  for (const [proofEntries, tokenCap] of [[sampleEntries, 1400], [[...sampleEntries, ...sampleEntries], 1850]]) {
+    const report = reportForProof(proofEntries);
+    let requestedCap;
+    const result = await runAutopsy({ entries: proofEntries, totals: computeTotals(proofEntries) }, {
+      env,
+      fetchImpl: async (_url, { body }) => {
+        requestedCap = JSON.parse(body).max_completion_tokens;
+        return completion(JSON.stringify(report));
+      },
+    });
+    assert.equal(requestedCap, tokenCap);
+    assert.equal(result.report.chapters.length, 3);
+    assert.equal(result.report.patterns.length, 4);
+    assert.equal(result.report.salvage.length, proofEntries.length);
+    assert.equal(result.report.proof_bullets.length, 5);
+  }
 });

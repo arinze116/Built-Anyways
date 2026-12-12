@@ -24,7 +24,7 @@ function request(token = credential, method = "POST") {
   });
 }
 
-function harness() {
+function harness({ onQuery, beforeReport } = {}) {
   let openCount = 0;
   let aiCount = 0;
   let locked = false;
@@ -34,6 +34,7 @@ function harness() {
   const started = new Promise((resolve) => { reportStarted = resolve; });
   const reportCanFinish = new Promise((resolve) => { continueReport = resolve; });
   const logs = [];
+  const releases = [];
   const db = {
     pool: {
       async connect() {
@@ -44,7 +45,11 @@ function harness() {
           ownsLock = false;
         };
         return {
-          async query(sql, params) {
+          async query(statement, params) {
+            const { text: sql, values, query_timeout } = typeof statement === "string"
+              ? { text: statement, values: params }
+              : statement;
+            onQuery?.(sql, query_timeout);
             if (sql === "BEGIN" || sql.startsWith("SET LOCAL")) return {};
             if (sql.includes("pg_try_advisory_xact_lock")) {
               ownsLock = !locked;
@@ -52,10 +57,10 @@ function harness() {
               return { rows: [{ acquired: ownsLock }] };
             }
             if (sql.includes("SELECT") && sql.includes("FROM reports")) {
-              return { rows: saved?.slug === params[0] ? [saved] : [] };
+              return { rows: saved?.slug === values[0] ? [saved] : [] };
             }
             if (sql.startsWith("INSERT INTO reports")) {
-              const [slug, entries, totals, report, deleteHash] = params;
+              const [slug, entries, totals, report, deleteHash] = values;
               pending = {
                 slug,
                 entries_json: JSON.parse(entries),
@@ -77,7 +82,7 @@ function harness() {
             }
             throw new Error(`Unexpected database query: ${sql}`);
           },
-          release() {},
+          release(withError) { releases.push(withError); },
         };
       },
     },
@@ -86,8 +91,9 @@ function harness() {
   const handler = makeCoreProof({
     env: { BUILT_ANYWAY_PROOF_TOKEN_HASH: hash },
     openDatabase: () => { openCount += 1; return db; },
-    generateReport: async ({ totals }) => {
+    generateReport: async ({ totals }, options) => {
       aiCount += 1;
+      beforeReport?.(options);
       if (aiCount === 1) {
         reportStarted();
         await reportCanFinish;
@@ -104,6 +110,7 @@ function harness() {
     openCount: () => openCount,
     aiCount: () => aiCount,
     logs,
+    releases,
   };
 }
 
@@ -138,10 +145,13 @@ test("non-POST requests reach neither service", async () => {
   assert.equal(aiCount(), 0);
 });
 
-test("the proof reports success only after the committed row is read", async () => {
-  const { handler, continueReport, logs } = harness();
+test("R-PROOF-STAGES logs safe stage starts and requires a committed read-back", async () => {
+  const { handler, started, continueReport, logs } = harness();
+  const pending = handler(request(), production);
+  await started;
+  const beforeGatewayResponse = [...logs];
   continueReport();
-  const response = await handler(request(), production);
+  const response = await pending;
   assert.equal(response.status, 201, "success requires a committed read-back");
   const data = await response.json();
   assert.equal(response.headers.get("cache-control"), "no-store");
@@ -149,12 +159,69 @@ test("the proof reports success only after the committed row is read", async () 
   assert.equal(data.report.verdict_stamp, "KEEP THE GOOD PARTS");
   assert.equal(data.totals.placed_or_won, 2);
   assert.equal(data.gateway.model, "gpt-4.1-mini");
-  assert.deepEqual(logs.map(({ event, request_id }) => ({ event, request_id })), [
-    { event: "core_proof_saved_and_read", request_id: requestId },
-  ]);
+  const stages = [
+    "guard_passed", "database_connect", "database_check", "gateway_start",
+    "gateway_done", "database_write", "database_read",
+  ].map((stage) => ({ event: "core_proof_stage", request_id: requestId, stage }));
+  assert.deepEqual(beforeGatewayResponse, stages.slice(0, 4), "the Gateway start log must precede its response");
+  assert.deepEqual(logs.slice(0, -1), stages);
+  assert.equal(logs.at(-1).event, "core_proof_saved_and_read");
+  assert.equal(logs.at(-1).request_id, requestId);
   assert.ok(!JSON.stringify({ data, logs }).includes(hash));
   assert.ok(!JSON.stringify({ data, logs }).includes(credential));
   assert.ok(!Object.hasOwn(data, "delete_token_hash"));
+});
+
+test("R-PROOF-TIMEOUT keeps Gateway and SQL within the remaining proof budget", async (context) => {
+  let now = 0;
+  context.mock.method(performance, "now", () => now);
+  let gatewayTimeout;
+  let writeTimeout;
+  const { handler, continueReport } = harness({
+    onQuery(sql, timeout) {
+      if (sql.includes("pg_try_advisory_xact_lock")) now = 9_000;
+      if (sql.startsWith("INSERT INTO reports")) writeTimeout = timeout;
+    },
+    beforeReport(options) {
+      gatewayTimeout = options?.timeoutMs;
+      now = 26_000;
+    },
+  });
+  continueReport();
+  assert.equal((await handler(request(), production)).status, 201);
+  assert.equal(gatewayTimeout, 18_000, "the Gateway receives the remaining proof time");
+  assert.equal(writeTimeout, 1_000, "SQL shares the same deadline after the Gateway returns");
+});
+
+test("R-PROOF-STAGES identifies a Gateway timeout before any write stage", async () => {
+  const { handler, continueReport, logs } = harness({
+    beforeReport() {
+      const error = new Error("Sensitive provider error body");
+      error.code = "gateway_unavailable";
+      throw error;
+    },
+  });
+  continueReport();
+  const response = await handler(request(), production);
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /^AI Gateway /);
+  assert.deepEqual(logs.at(-1), {
+    event: "core_proof_failed", request_id: requestId, stage: "gateway_start", code: "gateway_unavailable",
+  });
+  assert.ok(!logs.some(({ stage }) => stage === "database_write"));
+  assert.doesNotMatch(JSON.stringify(logs), /Sensitive provider error body/);
+});
+
+test("R-PROOF-TIMEOUT discards the connection after a committed read-back times out", async () => {
+  let reads = 0;
+  const { handler, continueReport, releases } = harness({
+    onQuery(sql) {
+      if (sql.startsWith("SELECT slug") && ++reads === 2) throw new Error("Query read timeout");
+    },
+  });
+  continueReport();
+  assert.equal((await handler(request(), production)).status, 503);
+  assert.deepEqual(releases, [true], "a timed-out read can still be active on the connection");
 });
 
 test("an in-flight proof conflicts and a saved proof replays without inference", async () => {

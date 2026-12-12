@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import test from "node:test";
 import { getDatabase } from "@netlify/database";
 import { makeCoreProof } from "../src/core-proof.mjs";
@@ -71,4 +72,62 @@ test("the Netlify Database driver migrates PostgreSQL and reads one committed pr
   } finally {
     await db.pool.end();
   }
+});
+
+test("R-PROOF-TIMEOUT bounds a stalled Database handshake at the function entry point", { timeout: 14_000 }, async (context) => {
+  const sockets = new Set();
+  let acceptedConnection = false;
+  let serverTimedOut = false;
+  const server = createServer((socket) => {
+    acceptedConnection = true;
+    sockets.add(socket);
+    socket.on("error", () => {});
+    socket.once("close", () => sockets.delete(socket));
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const watchdog = setTimeout(() => {
+    serverTimedOut = true;
+    for (const socket of sockets) socket.destroy();
+  }, 11_000);
+  context.after(() => {
+    clearTimeout(watchdog);
+    for (const socket of sockets) socket.destroy();
+    return new Promise((resolve) => server.close(resolve));
+  });
+
+  const token = randomBytes(32).toString("base64url");
+  const env = {
+    NETLIFY_DB_URL: `postgresql://postgres@127.0.0.1:${server.address().port}/postgres`,
+    NETLIFY_DB_DRIVER: "server",
+    BUILT_ANYWAY_PROOF_TOKEN_HASH: createHash("sha256").update(token).digest("hex"),
+  };
+  for (const [name, value] of Object.entries(env)) {
+    const previous = process.env[name];
+    context.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+    process.env[name] = value;
+  }
+
+  const records = [];
+  context.mock.method(console, "info", (record) => records.push(record));
+  const { default: handler } = await import("../netlify/functions/core-proof.mjs");
+  const request = new Request("https://test.local/api/core-proof", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const requestId = "db-handshake-stalled";
+  const response = await handler(request, { requestId, deploy: { context: "production", published: true } });
+  assert.equal(response.status, 503);
+  assert.ok(acceptedConnection, "the handler must reach the local Database socket");
+  assert.equal(serverTimedOut, false, "the client must time out before the stalled server disconnects");
+  assert.deepEqual(records, [
+    { event: "core_proof_stage", request_id: requestId, stage: "guard_passed" },
+    { event: "core_proof_stage", request_id: requestId, stage: "database_connect" },
+    { event: "core_proof_failed", request_id: requestId, stage: "database_connect" },
+  ]);
 });

@@ -13,11 +13,13 @@ Built Anyway helps indie builders review the time, money, and work their hackath
 
 The server computes totals before calling the model. It treats input and model text as data. The published production context and a temporary credential gate access to the proof. A database transaction lock keeps two concurrent requests from running the proof twice. Reusing the credential after a successful save reads the same row.
 
-The gated proof holds a database connection and transaction across the Gateway call, with a 45-second Gateway budget. An ambiguous failure after inference may have used credits even if no row was saved. Inspect the deployment logs, the Database, and AI Gateway usage before another attempt. The public autopsy and save routes will run as separate operations.
+The gated proof holds a database transaction during inference. It allows 10 seconds to acquire a connection and gives the Gateway up to 20 seconds across the response body and any repair. Gateway work and SQL share a 27-second proof deadline, leaving room for a response ahead of the prior observed timeout. SQL calls also have a five-second client limit. An ambiguous failure after inference may have used credits even if no row was saved. Inspect the deployment logs, the Database, and AI Gateway usage before another attempt. The public autopsy and save routes will run as separate operations.
 
 | Rule | Observable behavior |
 | --- | --- |
 | `R-PROOF-ACCESS-1` | A preview request or a request without the proof credential reaches neither Netlify Database nor AI Gateway. |
+| `R-PROOF-STAGES` | An authorized request logs its request ID at each Database and Gateway milestone. These records contain only the request ID, event, and stage. |
+| `R-PROOF-TIMEOUT` | A stalled connection or query has a local timeout. Gateway and SQL work respect the remaining proof deadline. |
 | `R-PROOF-IDEMP-1` | A second request after a successful save returns the same row without spending AI credits. A concurrent request receives a conflict while the first request works. |
 | `R-PROOF-RYW-1` | A proof counts as saved only after commit and an independent read query. |
 | `R-TOTALS-1` | Day counts preserve halves. Money uses integer minor units and stays in its original currency. |
