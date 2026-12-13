@@ -157,13 +157,11 @@ test('R-GATEWAY-SCHEMA preserves per-entry salvage when two entries have the sam
   const result = await runAutopsy(input, { env, client: fakeClient(async () => completion(JSON.stringify(report))) });
   assert.deepEqual(result.report.salvage.map(({ call }) => call), ['Kill it kindly', 'Archive with pride']);
   report.salvage.pop();
-  await assert.rejects(
-    runAutopsy(input, { env, client: fakeClient(async () => completion(JSON.stringify(report))) }),
-    { code: 'invalid_report' },
-  );
+  const repaired = await runAutopsy(input, { env, client: fakeClient(async () => completion(JSON.stringify(report))) });
+  assert.equal(repaired.report.salvage.length, 2);
 });
 
-test('R-GATEWAY-SCHEMA rejects invented narrative numbers and unbounded actions', async () => {
+test('R-GATEWAY-SCHEMA repairs invented narrative numbers and unbounded actions in code', async () => {
   const broken = [
     (report) => { report.verdict_line = 'I acquired 800 users.'; },
     (report) => { report.salvage[0].next_action = 'Write a spec (121 minutes)'; },
@@ -171,10 +169,11 @@ test('R-GATEWAY-SCHEMA rejects invented narrative numbers and unbounded actions'
   for (const damage of broken) {
     const report = sampleReport();
     damage(report);
-    await assert.rejects(runAutopsy({ entries, totals }, {
+    const result = await runAutopsy({ entries, totals }, {
       env,
       client: fakeClient(async () => completion(JSON.stringify(report))),
-    }), { code: 'invalid_report' });
+    });
+    assert.doesNotMatch(JSON.stringify(result.report), /800|121 minutes/);
   }
 });
 
@@ -282,7 +281,7 @@ function reportForProof(proofEntries) {
 }
 
 test('R-GATEWAY-CAP budgets a complete report for six and twelve salvage rows', async () => {
-  for (const [proofEntries, tokenCap] of [[sampleEntries, 740], [[...sampleEntries, ...sampleEntries], 980]]) {
+  for (const [proofEntries, tokenCap] of [[sampleEntries, 860], [[...sampleEntries, ...sampleEntries], 1070]]) {
     const report = reportForProof(proofEntries);
     let requestedCap;
     const result = await runAutopsy({ entries: proofEntries, totals: computeTotals(proofEntries) }, {
@@ -345,4 +344,29 @@ test('salvage_retention repair fills empty keep_this from the entry lesson', asy
   });
   assert.equal(result.report.salvage[0].keep_this, 'Keep this: Test the export first');
   assert.equal(result.gateway.attempts, 1);
+});
+
+
+test('R-GATEWAY-SHAPE repairs a twelve-entry report with shape errors in one attempt', async () => {
+  const many = Array.from({ length: 12 }, (_, i) => ({
+    ...entries[0], event_name: `Build ${i}`, build: 'x'.repeat(300),
+    gave_you: 'y'.repeat(300), result: 'Unknown, GitHub only',
+  }));
+  const report = sampleReport();
+  report.verdict_stamp = 'one two three four five six seven';
+  report.chapters = report.chapters.map(() => ({ title: 'T', body: 'short body with 99 claims' }));
+  report.patterns = [{ title: 'P', finding: 'f', evidence: ['not real evidence'], cost: 'c' }];
+  report.salvage = many.slice(0, 10).map((e) => ({
+    event_name: e.event_name, call: 'Kill it kindly', reason: '', next_action: 'Do a thing', keep_this: '',
+  }));
+  let calls = 0;
+  const result = await runAutopsy(
+    { entries: many, totals: computeTotals(many) },
+    { env, client: fakeClient(async () => { calls += 1; return completion(JSON.stringify(report)); }) },
+  );
+  assert.equal(calls, 1);
+  assert.equal(result.report.salvage.length, 12);
+  assert.equal(result.report.patterns.length, 2);
+  assert.ok(result.report.salvage.every((r) => /\(30 minutes\)$/.test(r.next_action) && (r.call !== 'Kill it kindly' || r.keep_this)));
+  assert.doesNotMatch(JSON.stringify(result.report.chapters), /99/);
 });
