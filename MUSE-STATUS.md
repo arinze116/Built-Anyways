@@ -275,3 +275,7 @@ Verified unauthenticated: landing HTTP 200 with new title "Built Anyway | Your h
 ## 2026-12-14 02:12 WAT | Shape-error fix deployed and verified live
 
 Ticket authorised in browser with GitHub mobile verification. Exactly one production deploy: 6b1f41ddbcbe1bc1b04a073e, fix commit 25c1916. Landing 200, saved slug /r/d8bd596fcec252f6e5e203f7 200, sample present. Live GitHub flow for arinze116: github-year 12 entries, 13 detected; POST /api/autopsy 200 in 15.5s, model gpt-4.1-mini-2025-04-14, attempts 1, verdict "Fast builds, slow finishes.", 3 chapters, 2 patterns, 12 salvage rows, 5 proof bullets. Ready for submission.
+
+## 2026-12-14 03:35 WAT | Repo made public after secret scan
+
+Christian approved making the repo public so Unwrapped judges can audit the AI Gateway code. Full scan before flip: all 31 commits, 37 files ever tracked, full patch history (588k chars) grepped for OpenAI/GitHub/AWS/Netlify keys, private keys, JWTs, Bearer tokens, password assignments, Postgres URLs, proof token hashes: zero hits. No .env file ever tracked, no suspicious filenames, no blobs over 500k. Visibility flipped to PUBLIC via gh. Verified logged out: repo page HTTP 200 with README rendering, raw src/autopsy.mjs and README.md HTTP 200. Default branch feat/netlify-core-proof. No Netlify deploy.
