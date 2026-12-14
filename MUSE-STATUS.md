@@ -271,3 +271,7 @@ Tests: npm test 49 of 49 (43 prior plus 6 new detection fixtures). Frontend smok
 Christian authorised ticket 3dfcdab0a0cda63f6bd11448186cee88. Exchange and exactly one production deploy ran in a single process, token env-only. Deploy 6b1ed406e39ef2047df2c280 live at https://built-anyway.netlify.app (log https://app.netlify.com/projects/built-anyway/deploys/6b1ed406e39ef2047df2c280).
 
 Verified unauthenticated: landing HTTP 200 with new title "Built Anyway | Your hackathon year, opened up", sample present; saved report /r/d8bd596fcec252f6e5e203f7 HTTP 200; GET /api/github-year?username=arinze116 HTTP 200, 18 repos seen/active/created/pushed in 2026, 13 detected hackathon builds (10 likely, 3 possible), 5 still live, 12 entries. No autopsy run spent. Rendered phone/desktop visual check not performed by this agent; design approval is Christian verdict.
+
+## 2026-12-14 02:12 WAT | Shape-error fix deployed and verified live
+
+Ticket authorised in browser with GitHub mobile verification. Exactly one production deploy: 6b1f41ddbcbe1bc1b04a073e, fix commit 25c1916. Landing 200, saved slug /r/d8bd596fcec252f6e5e203f7 200, sample present. Live GitHub flow for arinze116: github-year 12 entries, 13 detected; POST /api/autopsy 200 in 15.5s, model gpt-4.1-mini-2025-04-14, attempts 1, verdict "Fast builds, slow finishes.", 3 chapters, 2 patterns, 12 salvage rows, 5 proof bullets. Ready for submission.
